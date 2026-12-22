@@ -356,7 +356,6 @@ const answers = {
   folder: ({ fid }) => { const r = files.get(fid)?.root; return r ? topFolder(r.handle) : {}; },
   grab: () => ({}), quit: () => ({}),
 };
-bridge.autosave = true;
 bridge.call = async (method, params) => {
   if (!Object.hasOwn(answers, method)) throw new Error("Unknown request: " + method);
   return answers[method](params);

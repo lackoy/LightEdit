@@ -420,8 +420,8 @@ function sendDraft(d) {
   });
   return call("draft", { key: d.key, clean: true });
 }
-// ---------- saving by itself (web version) ----------
-// Only files that the browser lets us write. It never overwrites changes from somewhere
+// ---------- saving by itself ----------
+// In the web version only files that the browser lets us write. It never overwrites changes from somewhere
 // else and never asks: when something is in the way it stops until the user saves.
 function queueSave(d) {
   if (!bridge.autosave || !d.fid || d.manual) return;

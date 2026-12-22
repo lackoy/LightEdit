@@ -9,9 +9,9 @@ export const el = (tag, cls, text) => { const e = document.createElement(tag); i
 
 export const cmd = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"; // the web version also runs elsewhere
 
-// The web version (web.js) answers the requests itself and sets "call" here. It also
-// saves by itself while the user types; the app saves when asked.
-export const bridge = { call: null, autosave: false };
+// The web version (web.js) answers the requests itself and sets "call" here.
+// Files are saved while the user types. The page tests turn that off with ?manual.
+export const bridge = { call: null, autosave: location.search !== "?manual" };
 export async function call(method, params = {}) {
   if (bridge.call) return bridge.call(method, params);
   const body = JSON.stringify(params);

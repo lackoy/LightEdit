@@ -2,7 +2,9 @@
 
 A small macOS editor for code and Markdown. Build it with `./build.sh` (Go, Node and the Xcode command line tools).
 
-`./install.sh` also adds the `ledit` command. `ledit notes.md` opens one window over the current screen and saves to that file. A name that does not exist yet is created on the first save. `ledit -w` waits until the window closes, for example as `git config core.editor "ledit -w"`.
+Files are saved a second after you stop typing. When a file was changed or removed by another program, LightEdit does not overwrite it but waits until you press `⌘S` and choose. A new document needs `⌘S` once, to pick its name and place.
+
+`./install.sh` also adds the `ledit` command. `ledit notes.md` opens one window over the current screen and saves to that file. A name that does not exist yet is created when you type something. `ledit -w` waits until the window closes, for example as `git config core.editor "ledit -w"`.
 
 `lcat notes.md` only shows a file, in a window made for reading: Markdown as a finished page, code in colour, and an outline of the headings or functions beside it. `E` edits the file, `M` switches Markdown to its text, the left and right arrows go through several files, and `Esc` or `Q` closes the window.
 
