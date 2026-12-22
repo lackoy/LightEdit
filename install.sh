@@ -1,9 +1,9 @@
 #!/bin/bash
-# Builds LightEdit, puts it in ~/Applications and adds the "ledit" and "lcat" commands to ~/.local/bin.
+# Builds LightEdit, puts it in /Applications and adds the "ledit" and "lcat" commands to ~/.local/bin.
 set -e
 cd "$(dirname "$0")"
 ./build.sh
-apps=~/Applications share=~/.local/share/lightedit bin=~/.local/bin
+apps=/Applications share=~/.local/share/lightedit bin=~/.local/bin
 mkdir -p "$apps" "$share" "$bin"
 
 # Puts a finished copy in place, so a failed copy never leaves the app missing.
@@ -28,6 +28,12 @@ swap "$apps/.LightEdit-new.app" "$apps/LightEdit.app"
 # macOS should know only the installed copy, not the one in this folder.
 ls=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 "$ls" -u "$PWD/LightEdit.app" 2>/dev/null || true
+# Earlier versions were installed in ~/Applications. Two copies would confuse macOS.
+old=~/Applications/LightEdit.app
+if [ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$old/Contents/Info.plist" 2>/dev/null)" = local.lightedit ]; then
+  "$ls" -u "$old" 2>/dev/null || true
+  rm -rf "$old"
+fi
 "$ls" -f "$apps/LightEdit.app"
 
 cat > "$bin/.ledit-new" <<'E'
@@ -37,7 +43,7 @@ usage="usage: ledit [-w] [--] [file ...]
   --default        take over text files from Xcode, VS Code and TextEdit
   --undo-default   go back to the apps used before"
 app="$HOME/.local/share/lightedit/ledit.app/Contents/MacOS/LightEdit"
-main="$HOME/Applications/LightEdit.app/Contents/MacOS/LightEdit"
+main="/Applications/LightEdit.app/Contents/MacOS/LightEdit"
 [ -x "$app" ] || { echo "ledit: $app not found. Run install.sh again." >&2; exit 1; }
 wait=
 while [ $# -gt 0 ]; do
