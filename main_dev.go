@@ -1,0 +1,49 @@
+//go:build dev
+
+// Development build: serves the same page to a browser for design review and
+// tests. Dialogs are not available here. The released app opens no port.
+package main
+
+import (
+	"io"
+	"log"
+	"net/http"
+	"os"
+)
+
+func main() {
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		data, kind, err := app.serve(r.URL.Path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", kind)
+		w.Header().Set("Content-Security-Policy", csp)
+		w.Write(data)
+	})
+	http.HandleFunc("POST /call/{m}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		switch m := r.PathValue("m"); m {
+		case "ready":
+			list := []opened{}
+			for _, a := range os.Args[1:] {
+				list = append(list, app.open(a))
+			}
+			w.Write(toJSON(list))
+		case "confirm":
+			w.Write([]byte("1"))
+		case "openDialog":
+			w.Write([]byte("[]"))
+		case "saveDialog":
+			w.Write(toJSON(result{Cancel: true}))
+		default:
+			w.Write(toJSON(app.call(m, body)))
+		}
+	})
+	log.Fatal(http.ListenAndServe("127.0.0.1:4173", nil))
+}

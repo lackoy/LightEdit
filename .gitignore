@@ -1,0 +1,4 @@
+LightEdit.app/
+web/node_modules/
+web/dist/
+.DS_Store

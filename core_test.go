@@ -1,0 +1,134 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func put(t *testing.T, path, s string) string {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestOpenSaveKeepsFormat(t *testing.T) {
+	c := &core{files: map[int]*file{}}
+	p := put(t, filepath.Join(t.TempDir(), "a.txt"), "\xef\xbb\xbf가\r\n나\r\n")
+	link := filepath.Join(t.TempDir(), "link.txt")
+	os.Symlink(p, link)
+	o := c.open(link)
+	if o.Err != "" || o.Text != "가\r\n나\r\n" {
+		t.Fatalf("%+v", o)
+	}
+	if again := c.open(p); again.Fid != o.Fid {
+		t.Fatal("same file opened twice")
+	}
+	if r := c.save(params{Fid: o.Fid, Text: "다\n라\n"}); r != (result{}) {
+		t.Fatalf("%+v", r)
+	}
+	got, _ := os.ReadFile(p)
+	if string(got) != "\xef\xbb\xbf다\r\n라\r\n" {
+		t.Fatalf("%q", got)
+	}
+	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
+		t.Fatal("mode changed", st.Mode())
+	}
+	if st, _ := os.Lstat(link); st.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("symlink replaced")
+	}
+}
+
+func TestSaveRefuses(t *testing.T) {
+	c := &core{files: map[int]*file{}}
+	p := put(t, filepath.Join(t.TempDir(), "a.txt"), "one")
+	o := c.open(p)
+	put(t, p, "changed elsewhere")
+	if r := c.save(params{Fid: o.Fid, Text: "mine"}); !r.Conflict {
+		t.Fatal("outside change overwritten")
+	}
+	if r := c.save(params{Fid: o.Fid, Text: "mine", Force: true}); r != (result{}) {
+		t.Fatalf("%+v", r)
+	}
+	os.Chmod(p, 0o400)
+	if r := c.save(params{Fid: o.Fid, Text: "x", Force: true}); r.Err == "" {
+		t.Fatal("read-only file overwritten")
+	}
+	if r := c.save(params{Fid: 99, Text: "x"}); r.Err == "" {
+		t.Fatal("unknown file saved")
+	}
+	if o := c.open(put(t, filepath.Join(t.TempDir(), "b"), "\xff\xfe")); o.Err == "" {
+		t.Fatal("binary opened")
+	}
+}
+
+func TestLocalImagesStayInFolder(t *testing.T) {
+	c := &core{files: map[int]*file{}}
+	top := t.TempDir()
+	dir := filepath.Join(top, "docs")
+	os.Mkdir(dir, 0o700)
+	put(t, filepath.Join(top, "secret.png"), "no")
+	put(t, filepath.Join(dir, "ok.png"), "yes")
+	put(t, filepath.Join(dir, "key.txt"), "no")
+	os.Symlink(filepath.Join(top, "secret.png"), filepath.Join(dir, "link.png"))
+	c.open(put(t, filepath.Join(dir, "a.md"), "x"))
+	if b, _, err := c.serve("/local/1/ok.png"); err != nil || string(b) != "yes" {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"../secret.png", "link.png", "key.txt"} {
+		if _, _, err := c.serve("/local/1/" + bad); err == nil {
+			t.Fatal("served", bad)
+		}
+	}
+}
+
+func TestRenderIsSafe(t *testing.T) {
+	h := render(3, "# 한글 제목\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[a](javascript:alert(1)) ![i](img/한.png)\n\n- [x] 끝\n\n|a|\n|:-:|\n|b|")
+	for _, bad := range []string{"<script", "onerror", "javascript:"} {
+		if strings.Contains(h, bad) {
+			t.Fatalf("%s in %s", bad, h)
+		}
+	}
+	for _, want := range []string{`id="md-한글-제목"`, `src="/local/3/img/`, `type="checkbox"`, `<table>`} {
+		if !strings.Contains(h, want) {
+			t.Fatalf("no %s in %s", want, h)
+		}
+	}
+}
+
+func TestLint(t *testing.T) {
+	for _, c := range []struct {
+		lang, src string
+		line, col int
+	}{
+		{"go", "package a\nfunc f() { x := }\n", 2, 16},
+		{"go", "package a\nvar s = \"😀\" )\n", 2, 13},
+		{"json", "{\n  \"a\": 1,\n}", 3, 0},
+		{"json", "{\"a\": 1", 1, 7},
+		{"json", "{} {}", 1, 3},
+	} {
+		p := lint(c.lang, c.src)
+		if len(p) == 0 || p[0].Line != c.line || p[0].Col != c.col {
+			t.Errorf("%q: %+v", c.src, p)
+		}
+	}
+	for lang, src := range map[string]string{"go": "package a\n", "json": "[1, {}]\n", "text": "((("} {
+		if p := lint(lang, src); len(p) != 0 {
+			t.Errorf("%q: %+v", src, p)
+		}
+	}
+}
+
+func TestWebLink(t *testing.T) {
+	for _, bad := range []string{"file:///etc/passwd", "javascript:alert(1)", "ssh://x", "/bin/ls"} {
+		if _, err := webLink(bad); err == nil {
+			t.Error("allowed", bad)
+		}
+	}
+	if _, err := webLink("https://example.com/a?b=c"); err != nil {
+		t.Error(err)
+	}
+}

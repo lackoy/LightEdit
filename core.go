@@ -1,0 +1,322 @@
+// LightEdit: a small editor for code and Markdown.
+//
+// core.go holds everything that does not depend on the window: files, Markdown
+// rendering and syntax checks. The page never names a path. It only knows file
+// numbers handed out here for files the user picked, so page code cannot read
+// or write anything else.
+package main
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"mime"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	maxFile  = 20 << 20
+	maxImage = 30 << 20
+	csp      = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+//go:embed web/index.html web/style.css web/dist/app.js
+var assets embed.FS
+
+type file struct {
+	path string
+	mod  time.Time
+	size int64
+	crlf bool
+	bom  bool
+}
+
+type core struct {
+	mu    sync.Mutex
+	files map[int]*file
+	last  int
+}
+
+var app = &core{files: map[int]*file{}}
+
+type opened struct {
+	Fid  int    `json:"fid,omitempty"`
+	Name string `json:"name,omitempty"`
+	Dir  string `json:"dir,omitempty"`
+	Text string `json:"text"`
+	Err  string `json:"err,omitempty"`
+}
+
+type result struct {
+	Fid      int    `json:"fid,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Dir      string `json:"dir,omitempty"`
+	Err      string `json:"err,omitempty"`
+	Conflict bool   `json:"conflict,omitempty"`
+	Cancel   bool   `json:"cancel,omitempty"`
+}
+
+type params struct {
+	Fid   int    `json:"fid"`
+	Text  string `json:"text"`
+	Lang  string `json:"lang"`
+	Force bool   `json:"force"`
+}
+
+var bom = []byte("\xef\xbb\xbf")
+
+// realPath follows symlinks so that saving keeps the link and changes its target.
+func realPath(p string) (string, error) {
+	p, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r, nil
+	}
+	return p, nil
+}
+
+func explain(path string, err error) string {
+	name := filepath.Base(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return name + ": 파일이나 폴더가 없습니다."
+	case errors.Is(err, fs.ErrPermission):
+		return name + ": 이 파일에 접근할 권한이 없습니다."
+	}
+	return name + ": " + err.Error()
+}
+
+func (c *core) byPath(path string) int {
+	for id, f := range c.files {
+		if f.path == path {
+			return id
+		}
+	}
+	return 0
+}
+
+func (c *core) open(path string) opened {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	path, err := realPath(path)
+	if err != nil {
+		return opened{Err: explain(path, err)}
+	}
+	name, dir := filepath.Base(path), filepath.Dir(path)
+	st, err := os.Stat(path)
+	if err != nil {
+		return opened{Err: explain(path, err)}
+	}
+	if !st.Mode().IsRegular() {
+		return opened{Err: name + ": 일반 파일만 열 수 있습니다."}
+	}
+	if st.Size() > maxFile {
+		return opened{Err: name + ": 20MB보다 큰 파일은 열 수 없습니다."}
+	}
+	if id := c.byPath(path); id != 0 {
+		return opened{Fid: id, Name: name, Dir: dir}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return opened{Err: explain(path, err)}
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return opened{Err: name + ": UTF-8 텍스트 파일이 아닙니다."}
+	}
+	f := &file{path: path, mod: st.ModTime(), size: st.Size()}
+	if bytes.HasPrefix(data, bom) {
+		f.bom, data = true, data[len(bom):]
+	}
+	crlf := bytes.Count(data, []byte("\r\n"))
+	f.crlf = crlf > 0 && crlf*2 >= bytes.Count(data, []byte("\n"))
+	c.last++
+	c.files[c.last] = f
+	return opened{Fid: c.last, Name: name, Dir: dir, Text: string(data)}
+}
+
+func (c *core) save(p params) result {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f := c.files[p.Fid]
+	if f == nil {
+		return result{Err: "열린 파일이 아닙니다."}
+	}
+	if st, err := os.Stat(f.path); err == nil && !p.Force && (!st.ModTime().Equal(f.mod) || st.Size() != f.size) {
+		return result{Conflict: true}
+	}
+	if err := f.write(p.Text); err != nil {
+		return result{Err: explain(f.path, err)}
+	}
+	return result{}
+}
+
+// saveAs is only called with a path the user picked in the save dialog.
+func (c *core) saveAs(path string, p params) result {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	path, err := realPath(path)
+	if err != nil {
+		return result{Err: explain(path, err)}
+	}
+	if id := c.byPath(path); id != 0 && id != p.Fid {
+		return result{Err: filepath.Base(path) + ": 다른 탭에 열려 있는 파일입니다. 다른 이름을 쓰거나 그 탭을 먼저 닫으세요."}
+	}
+	f := &file{path: path}
+	if old := c.files[p.Fid]; old != nil {
+		f.crlf, f.bom = old.crlf, old.bom
+	}
+	if err := f.write(p.Text); err != nil {
+		return result{Err: explain(path, err)}
+	}
+	id := p.Fid
+	if c.files[id] == nil {
+		c.last++
+		id = c.last
+	}
+	c.files[id] = f
+	return result{Fid: id, Name: filepath.Base(path), Dir: filepath.Dir(path)}
+}
+
+// write replaces the file in one step, so a crash or a full disk never leaves half a file.
+func (f *file) write(text string) error {
+	if f.crlf {
+		text = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	if f.bom {
+		text = string(bom) + text
+	}
+	mode := fs.FileMode(0o644)
+	st, err := os.Stat(f.path)
+	if err == nil {
+		mode = st.Mode().Perm()
+		// Renaming over a read-only file would succeed, so ask for write access first.
+		h, err := os.OpenFile(f.path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		h.Close()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(f.path), ".lightedit-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(text)
+	err = errors.Join(err, tmp.Chmod(mode), tmp.Sync(), tmp.Close())
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), f.path); err != nil {
+		return err
+	}
+	if st, err = os.Stat(f.path); err != nil {
+		return err
+	}
+	f.mod, f.size = st.ModTime(), st.Size()
+	return nil
+}
+
+func (c *core) dir(fid int) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f := c.files[fid]; f != nil {
+		return filepath.Dir(f.path)
+	}
+	return ""
+}
+
+// call answers one request from the page.
+func (c *core) call(method string, body []byte) any {
+	var p params
+	if err := json.Unmarshal(body, &p); err != nil {
+		return result{Err: "잘못된 요청입니다."}
+	}
+	switch method {
+	case "save":
+		return c.save(p)
+	case "close":
+		c.mu.Lock()
+		delete(c.files, p.Fid)
+		c.mu.Unlock()
+		return result{}
+	case "render":
+		return map[string]string{"html": render(p.Fid, p.Text)}
+	case "lint":
+		return lint(p.Lang, p.Text)
+	}
+	return result{Err: "알 수 없는 요청입니다: " + method}
+}
+
+func toJSON(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		b, _ = json.Marshal(result{Err: err.Error()})
+	}
+	return b
+}
+
+var imageExt = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".svg": true, ".avif": true, ".bmp": true}
+
+// serve returns the bytes for a page address: a built-in asset, or an image
+// next to an open Markdown file as /local/<file number>/<relative path>.
+func (c *core) serve(path string) ([]byte, string, error) {
+	path = strings.TrimPrefix(path, "/")
+	if rest, ok := strings.CutPrefix(path, "local/"); ok {
+		num, rel, _ := strings.Cut(rest, "/")
+		fid, _ := strconv.Atoi(num)
+		dir := c.dir(fid)
+		ext := strings.ToLower(filepath.Ext(rel))
+		if dir == "" || !imageExt[ext] {
+			return nil, "", fs.ErrNotExist
+		}
+		root, err := os.OpenRoot(dir) // refuses .. and symlinks that leave the folder
+		if err != nil {
+			return nil, "", err
+		}
+		defer root.Close()
+		st, err := root.Stat(rel)
+		if err != nil {
+			return nil, "", err
+		}
+		if !st.Mode().IsRegular() || st.Size() > maxImage {
+			return nil, "", fs.ErrInvalid
+		}
+		f, err := root.Open(rel)
+		if err != nil {
+			return nil, "", err
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, maxImage))
+		return data, mime.TypeByExtension(ext), err
+	}
+	name := map[string]string{"": "web/index.html", "index.html": "web/index.html", "style.css": "web/style.css", "app.js": "web/dist/app.js"}[path]
+	if name == "" {
+		return nil, "", fs.ErrNotExist
+	}
+	data, err := assets.ReadFile(name)
+	return data, mime.TypeByExtension(filepath.Ext(name)), err
+}
+
+func webLink(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	if s := strings.ToLower(u.Scheme); s != "http" && s != "https" && s != "mailto" {
+		return "", fmt.Errorf("scheme %q", u.Scheme)
+	}
+	return u.String(), nil
+}

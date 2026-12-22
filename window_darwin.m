@@ -1,0 +1,253 @@
+//go:build darwin && !dev
+
+#import <Cocoa/Cocoa.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <WebKit/WebKit.h>
+#include "_cgo_export.h"
+
+static NSMutableArray<NSString *> *pending;
+static NSString *take(char *s) { // Go string -> NSString
+  if (!s) return nil;
+  NSString *r = [NSString stringWithUTF8String:s];
+  free(s);
+  return r;
+}
+static NSString *json(id v) {
+  return [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:v options:NSJSONWritingFragmentsAllowed error:nil] encoding:NSUTF8StringEncoding];
+}
+void addPending(const char *path) {
+  if (!pending) pending = [NSMutableArray new];
+  [pending addObject:[NSString stringWithUTF8String:path]];
+}
+
+@interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler>
+@property NSWindow *window;
+@property WKWebView *web;
+@property BOOL ready, mayQuit;
+- (void)openPaths:(NSArray<NSString *> *)paths;
+@end
+
+// Dropped files open as documents. Everything else keeps the normal web behaviour.
+@interface Page : WKWebView
+@property(weak) App *app;
+@end
+@implementation Page
+- (NSArray *)filesIn:(id<NSDraggingInfo>)info {
+  return [info.draggingPasteboard readObjectsForClasses:@[ NSURL.class ] options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)i { return [self filesIn:i].count ? NSDragOperationCopy : [super draggingEntered:i]; }
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)i { return [self filesIn:i].count ? NSDragOperationCopy : [super draggingUpdated:i]; }
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)i { return [self filesIn:i].count ? YES : [super prepareForDragOperation:i]; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)i {
+  NSArray<NSURL *> *files = [self filesIn:i];
+  if (!files.count) return [super performDragOperation:i];
+  [self.app openPaths:[files valueForKey:@"path"]];
+  return YES;
+}
+@end
+
+@implementation App
+
+- (void)js:(NSString *)code { [self.web evaluateJavaScript:code completionHandler:nil]; }
+- (void)command:(NSMenuItem *)item { [self js:[NSString stringWithFormat:@"LE.run(%@)", json(item.representedObject)]]; }
+
+- (void)openPaths:(NSArray<NSString *> *)paths {
+  if (!self.ready) {
+    if (!pending) pending = [NSMutableArray new];
+    [pending addObjectsFromArray:paths];
+    return;
+  }
+  [self js:[NSString stringWithFormat:@"LE.opened(%@)", take(goOpen((char *)json(paths).UTF8String))]];
+  [self.window makeKeyAndOrderFront:nil];
+}
+- (void)application:(NSApplication *)a openURLs:(NSArray<NSURL *> *)urls {
+  NSMutableArray *paths = [NSMutableArray new];
+  for (NSURL *u in urls) if (u.isFileURL) [paths addObject:u.path];
+  [self openPaths:paths];
+}
+
+// ---- requests from the page ----
+- (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)msg replyHandler:(void (^)(id, NSString *))reply {
+  NSDictionary *b = msg.body;
+  if (!msg.frameInfo.isMainFrame || ![b isKindOfClass:NSDictionary.class] || ![b[@"m"] isKindOfClass:NSString.class] || ![b[@"p"] isKindOfClass:NSString.class]) {
+    reply(nil, @"bad request");
+    return;
+  }
+  NSString *m = b[@"m"], *p = b[@"p"];
+  NSDictionary *args = [NSJSONSerialization JSONObjectWithData:[p dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+
+  if ([m isEqual:@"ready"]) {
+    self.ready = YES;
+    NSArray *list = pending ?: @[];
+    pending = nil;
+    reply(take(goOpen((char *)json(list).UTF8String)), nil);
+  } else if ([m isEqual:@"openDialog"]) {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowsMultipleSelection = YES;
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+      NSArray *paths = r == NSModalResponseOK ? [panel.URLs valueForKey:@"path"] : @[];
+      reply(take(goOpen((char *)json(paths).UTF8String)), nil);
+    }];
+  } else if ([m isEqual:@"saveDialog"]) {
+    NSSavePanel *panel = [NSSavePanel savePanel];
+    panel.nameFieldStringValue = args[@"name"];
+    panel.canCreateDirectories = YES;
+    panel.extensionHidden = NO;
+    NSString *dir = take(goDir([args[@"fid"] intValue]));
+    if (dir.length) panel.directoryURL = [NSURL fileURLWithPath:dir];
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+      reply(r == NSModalResponseOK ? take(goSaveAs((char *)panel.URL.path.UTF8String, (char *)p.UTF8String)) : @"{\"cancel\":true}", nil);
+    }];
+  } else if ([m isEqual:@"confirm"]) {
+    NSAlert *a = [NSAlert new];
+    a.messageText = args[@"title"];
+    a.informativeText = args[@"detail"];
+    for (NSString *t in args[@"buttons"]) {
+      NSButton *btn = [a addButtonWithTitle:t];
+      if ([t isEqual:@"취소"]) btn.keyEquivalent = @"\033";
+    }
+    [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+      reply([NSString stringWithFormat:@"%ld", (long)(r - NSAlertFirstButtonReturn)], nil);
+    }];
+  } else if ([m isEqual:@"browse"]) {
+    NSString *u = [args[@"url"] isKindOfClass:NSString.class] ? take(goWebLink((char *)[args[@"url"] UTF8String])) : nil;
+    if (u) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:u]];
+    reply(@"{}", nil);
+  } else if ([m isEqual:@"quit"]) {
+    self.mayQuit = YES;
+    reply(@"{}", nil);
+    [NSApp terminate:nil];
+  } else { // files, rendering and checks run in order, off the main thread
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("lightedit.core", DISPATCH_QUEUE_SERIAL); });
+    dispatch_async(q, ^{
+      NSString *r = take(goCall((char *)m.UTF8String, (char *)p.UTF8String));
+      dispatch_async(dispatch_get_main_queue(), ^{ reply(r, nil); });
+    });
+  }
+}
+
+// ---- page content ----
+- (void)webView:(WKWebView *)w startURLSchemeTask:(id<WKURLSchemeTask>)task {
+  int size = 0;
+  char *kind = NULL;
+  void *data = goServe((char *)task.request.URL.path.UTF8String, &size, &kind);
+  if (!data) {
+    [task didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorFileDoesNotExist userInfo:nil]];
+    return;
+  }
+  NSDictionary *h = @{@"Content-Type" : take(kind), @"Content-Security-Policy" : take(goCSP()), @"X-Content-Type-Options" : @"nosniff"};
+  [task didReceiveResponse:[[NSHTTPURLResponse alloc] initWithURL:task.request.URL statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:h]];
+  [task didReceiveData:[NSData dataWithBytesNoCopy:data length:size freeWhenDone:YES]];
+  [task didFinish];
+}
+- (void)webView:(WKWebView *)w stopURLSchemeTask:(id<WKURLSchemeTask>)task {}
+- (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)n decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+  NSURL *u = n.request.URL;
+  decide([u.scheme isEqual:@"lightedit"] && [u.path isEqual:@"/index.html"] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)w {
+  self.ready = NO;
+  [w reload];
+}
+
+// ---- closing asks the page about unsaved files first ----
+- (BOOL)windowShouldClose:(NSWindow *)w { [NSApp terminate:nil]; return NO; }
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)a {
+  if (self.mayQuit || !self.ready) return NSTerminateNow;
+  [self js:@"LE.run('quit')"];
+  return NSTerminateCancel;
+}
+
+// ---- menu ----
+- (NSMenu *)menu:(NSString *)title in:(NSMenu *)bar {
+  NSMenuItem *i = [bar addItemWithTitle:title action:nil keyEquivalent:@""];
+  i.submenu = [[NSMenu alloc] initWithTitle:title];
+  return i.submenu;
+}
+- (void)add:(NSString *)title run:(NSString *)cmd key:(NSString *)key mods:(NSEventModifierFlags)mods to:(NSMenu *)menu {
+  NSMenuItem *i = [menu addItemWithTitle:title action:@selector(command:) keyEquivalent:key];
+  i.target = self;
+  i.representedObject = cmd;
+  i.keyEquivalentModifierMask = mods;
+}
+- (void)buildMenu {
+  NSEventModifierFlags cmd = NSEventModifierFlagCommand, shift = cmd | NSEventModifierFlagShift, ctrl = NSEventModifierFlagControl;
+  NSMenu *bar = [NSMenu new], *m = [self menu:@"LightEdit" in:bar];
+  [m addItemWithTitle:@"LightEdit 가리기" action:@selector(hide:) keyEquivalent:@"h"];
+  [m addItem:NSMenuItem.separatorItem];
+  [m addItemWithTitle:@"LightEdit 종료" action:@selector(terminate:) keyEquivalent:@"q"];
+  m = [self menu:@"파일" in:bar];
+  [self add:@"새 파일" run:@"new" key:@"n" mods:cmd to:m];
+  [self add:@"열기…" run:@"open" key:@"o" mods:cmd to:m];
+  [m addItem:NSMenuItem.separatorItem];
+  [self add:@"저장" run:@"save" key:@"s" mods:cmd to:m];
+  [self add:@"다른 이름으로 저장…" run:@"saveAs" key:@"s" mods:shift to:m];
+  [m addItem:NSMenuItem.separatorItem];
+  [self add:@"탭 닫기" run:@"close" key:@"w" mods:cmd to:m];
+  m = [self menu:@"편집" in:bar];
+  [self add:@"실행 취소" run:@"undo" key:@"z" mods:cmd to:m];
+  [self add:@"다시 실행" run:@"redo" key:@"z" mods:shift to:m];
+  [m addItem:NSMenuItem.separatorItem];
+  [m addItemWithTitle:@"오려두기" action:@selector(cut:) keyEquivalent:@"x"];
+  [m addItemWithTitle:@"복사" action:@selector(copy:) keyEquivalent:@"c"];
+  [m addItemWithTitle:@"붙여넣기" action:@selector(paste:) keyEquivalent:@"v"];
+  [m addItemWithTitle:@"모두 선택" action:@selector(selectAll:) keyEquivalent:@"a"];
+  [m addItem:NSMenuItem.separatorItem];
+  [self add:@"찾기와 바꾸기" run:@"find" key:@"f" mods:cmd to:m];
+  m = [self menu:@"보기" in:bar];
+  [self add:@"Markdown 미리보기" run:@"preview" key:@"p" mods:shift to:m];
+  [self add:@"화면 나누기" run:@"split" key:@"\\" mods:cmd to:m];
+  [self add:@"다른 쪽 화면으로" run:@"other" key:@"`" mods:ctrl to:m];
+  [m addItem:NSMenuItem.separatorItem];
+  [self add:@"다음 탭" run:@"next" key:@"\t" mods:ctrl to:m];
+  [self add:@"이전 탭" run:@"prev" key:@"\t" mods:ctrl | NSEventModifierFlagShift to:m];
+  [m addItem:NSMenuItem.separatorItem];
+  [self add:@"글자 크게" run:@"bigger" key:@"=" mods:cmd to:m];
+  [self add:@"글자 작게" run:@"smaller" key:@"-" mods:cmd to:m];
+  [self add:@"원래 크기" run:@"actual" key:@"0" mods:cmd to:m];
+  NSApp.mainMenu = bar;
+}
+
+- (void)applicationWillFinishLaunching:(NSNotification *)n {
+  [self buildMenu];
+  WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
+  [cfg setURLSchemeHandler:self forURLScheme:@"lightedit"];
+  [cfg.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"le"];
+  NSRect r = NSMakeRect(0, 0, 1100, 740);
+  Page *page = [[Page alloc] initWithFrame:r configuration:cfg];
+  page.app = self;
+  page.navigationDelegate = self;
+  page.underPageBackgroundColor = NSColor.windowBackgroundColor;
+  self.web = page;
+  self.window = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
+  self.window.title = @"LightEdit";
+  self.window.titleVisibility = NSWindowTitleHidden;
+  self.window.titlebarAppearsTransparent = YES;
+  self.window.toolbar = [NSToolbar new]; // centres the window buttons in the 40px bar
+  self.window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
+  self.window.minSize = NSMakeSize(560, 320);
+  self.window.releasedWhenClosed = NO;
+  self.window.delegate = self;
+  self.window.contentView = page;
+  [self.window center];
+  [self.window setFrameAutosaveName:@"main"];
+  [page loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"lightedit://app/index.html"]]];
+  [self.window makeKeyAndOrderFront:nil];
+  [self.window makeFirstResponder:page];
+}
+- (void)applicationDidFinishLaunching:(NSNotification *)n { [NSApp activateIgnoringOtherApps:YES]; }
+- (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)a { return YES; }
+@end
+
+void runApp(void) {
+  @autoreleasepool {
+    static App *app;
+    app = [App new];
+    [NSApplication sharedApplication];
+    NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
+    NSApp.delegate = app;
+    [NSApp run];
+  }
+}

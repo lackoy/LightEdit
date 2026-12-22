@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>LightEdit</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="bar">
+  <div id="tabs" role="tablist" aria-label="열린 파일"></div>
+  <button id="new" title="새 파일 (⌘N)" aria-label="새 파일">+</button>
+  <div class="grip"></div>
+  <button id="open" title="파일 열기 (⌘O)">열기</button>
+  <button id="save" title="저장 (⌘S)">저장</button>
+  <button id="preview" title="Markdown 미리보기 (⇧⌘P)" aria-pressed="false">미리보기</button>
+  <button id="split" title="화면 나누기 (⌘\)" aria-pressed="false">나누기</button>
+</header>
+<main id="panes"></main>
+<footer id="status">
+  <button id="problems" title="다음 오류로 이동 (F8)"></button>
+  <span id="notice" role="status" aria-live="polite"></span>
+  <span id="pos"></span>
+  <select id="lang" aria-label="언어"></select>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
