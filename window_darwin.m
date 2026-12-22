@@ -312,10 +312,10 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
   WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
   [cfg setURLSchemeHandler:self forURLScheme:@"lightedit"];
   [cfg.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"le"];
-  // Always opens tall: as many lines as the screen can hold, next to the side bar
-  // and about 60 columns of code.
+  // Always opens tall: as many lines as the screen can hold. The width is 760 for the
+  // text and 190 for the side bar (--side in style.css).
   NSSize room = NSScreen.mainScreen.visibleFrame.size;
-  NSRect r = NSMakeRect(0, 0, MIN(view ? 980 : 760, room.width * 0.95), MIN(1200, room.height));
+  NSRect r = NSMakeRect(0, 0, MIN(view ? 980 : 760 + 190, room.width * 0.95), MIN(1200, room.height));
   Page *page = [[Page alloc] initWithFrame:r configuration:cfg];
   page.app = self;
   page.navigationDelegate = self;
