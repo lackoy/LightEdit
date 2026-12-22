@@ -23,9 +23,9 @@ const COMMANDS = [
   { label: "제목 1", keys: "제목1 h1 heading1", detail: "#", block: true, text: "# " },
   { label: "제목 2", keys: "제목2 h2 heading2", detail: "##", block: true, text: "## " },
   { label: "제목 3", keys: "제목3 h3 heading3", detail: "###", block: true, text: "### " },
-  { label: "목록", keys: "목록 list ul bullet", detail: "-", block: true, text: "- " },
-  { label: "번호 목록", keys: "번호목록 number ol", detail: "1.", block: true, text: "1. " },
-  { label: "체크리스트", keys: "체크리스트 할일 todo check task", detail: "- [ ]", block: true, text: "- [ ] " },
+  { label: "목록", keys: "목록 list ul bullet", detail: "-", block: true, list: true, text: "- " },
+  { label: "번호 목록", keys: "번호목록 number ol", detail: "1.", block: true, list: true, text: "1. " },
+  { label: "체크리스트", keys: "체크리스트 할일 todo check task", detail: "- [ ]", block: true, list: true, text: "- [ ] " },
   { label: "인용", keys: "인용 quote", detail: ">", block: true, text: "> " },
   { label: "구분선", keys: "구분선 hr divider line", detail: "---", block: true, gap: true, text: "---\n" },
   { label: "표", keys: "표 table", table: true, block: true, gap: true },
@@ -48,25 +48,39 @@ function tableText(cols, rows) {
   return [row(i => `제목 ${i + 1}`), row(() => "-----"), ...Array.from({ length: rows }, () => row(() => "     "))].join("\n");
 }
 
+// List and quote marks at the start of a line, such as "> - ".
+const MARKS = /^(?:\s*(?:>|(?:[-*+]|\d+[.)])(?=\s)(?:\s+\[[ xX]\](?=\s))?))*\s*/;
+const marksOf = text => MARKS.exec(text)[0];
+// What the next line needs to stay in the same list item or quote.
+const carry = marks => marks.replace(/[^>\s]/g, " ");
+const blank = text => !text.slice(marksOf(text).length).trim();
+
 function applyCommand(cmd, size, lang) {
   return (view, completion, from, to) => {
     const { doc } = view.state, line = doc.lineAt(from), before = doc.sliceString(line.from, from);
+    const marks = marksOf(before), indent = carry(marks), next = "\n" + indent;
     let lead = "", tail = "", start = from;
     if (cmd.block) {
-      if (before.trim()) { start = line.from + before.trimEnd().length; lead = cmd.gap ? "\n\n" : "\n"; }
-      else if (cmd.gap && line.number > 1 && doc.line(line.number - 1).text.trim()) lead = "\n";
-      const rest = doc.sliceString(to, line.to);
-      if (cmd.gap && (rest.trim() || (line.number < doc.lines && doc.line(line.number + 1).text.trim()))) tail = rest.trim() ? "\n\n" : "\n";
+      const above = line.number > 1 ? doc.line(line.number - 1).text : "";
+      const item = /(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?$/.exec(marks);
+      if (before.length > marks.length) { start = line.from + before.trimEnd().length; lead = cmd.gap ? next + next : next; }
+      else if (cmd.list && item) start = line.from + item.index; // turns the item into the new kind
+      else if (cmd.gap && marks === indent && above.trim() && !blank(above)) lead = next;
+      const rest = doc.sliceString(to, line.to).trim();
+      if (cmd.gap && rest) tail = next + next;
+      else if (cmd.gap && line.number < doc.lines && !blank(doc.line(line.number + 1).text)) tail = next;
     }
     const picked = pickedCompletion.of(completion);
     if (cmd.snip) {
-      const body = lang ? cmd.snip.replace("```", "```" + lang) : cmd.snip;
-      // Leading breaks go in first, because the snippet itself copies the indentation of its line.
+      let body = (lang ? cmd.snip.replace("```", "```" + lang) : cmd.snip) + tail.replaceAll(next, "\n");
       if (lead) { view.dispatch({ changes: { from: start, to, insert: lead }, userEvent: "input.complete" }); start += lead.length; to = start; }
-      snippet(body + tail)(view, completion, start, to);
+      // The snippet repeats the leading spaces of its line by itself, so add only the rest.
+      const own = /^\s*/.exec(view.state.doc.lineAt(start).text)[0].length;
+      body = body.replaceAll("\n", "\n" + indent.slice(Math.min(own, indent.length)));
+      snippet(body)(view, completion, start, to);
       return;
     }
-    const body = cmd.table ? tableText(size.cols, size.rows) : cmd.date ? today() : cmd.text;
+    const body = (cmd.table ? tableText(size.cols, size.rows) : cmd.date ? today() : cmd.text).replaceAll("\n", next);
     const at = start + lead.length;
     view.dispatch({
       changes: { from: start, to, insert: lead + body + tail },
@@ -87,8 +101,9 @@ export const slashSource = langs => ctx => {
   const m = /(?:^|\s)\/([^\s/]*)( [\w#+]*)?$/.exec(text);
   if (!m || (m[2] != null && !m[1]) || inside(ctx.state, ctx.pos, VERBATIM)) return null;
   const size = /^(\D+?)(\d+)?(?:[x×](\d*))?$/i.exec(m[1] + (m[2] || "").trim());
+  const slashAt = text.length - m[0].trimStart().length, midline = slashAt > marksOf(text.slice(0, slashAt)).length;
   const word = letters(m[1]), arg = (m[2] || "").trim().toLowerCase(), options = [];
-  const add = (cmd, label, detail, apply) => options.push({ label, detail, apply, slash: true, boost: -options.length });
+  const add = (cmd, label, detail, apply) => options.push({ label, detail, apply, slash: true, midline, boost: -options.length });
   for (const cmd of COMMANDS) {
     if (cmd.table) {
       const name = letters(size ? size[1] : m[1]);
@@ -107,16 +122,16 @@ export const slashSource = langs => ctx => {
 };
 
 // ---------- tables: Tab moves between cells ----------
-function cellsOf(line) {
-  const bars = [], re = /\\.|\|/g;
-  for (let m; m = re.exec(line.text);) if (m[0] === "|") bars.push(m.index);
-  const first = line.text.search(/\S/);
+function cellsOf(state, row) { // a TableHeader or TableRow node; it starts after list and quote marks
+  const text = state.doc.sliceString(row.from, state.doc.lineAt(row.from).to), bars = [], re = /\\.|\|/g;
+  for (let m; m = re.exec(text);) if (m[0] === "|") bars.push(m.index);
+  const first = text.search(/\S/);
   if (bars[0] !== first) bars.unshift(first - 1);
-  if (line.text.slice(bars.at(-1) + 1).trim()) bars.push(line.text.length);
+  if (text.slice(bars.at(-1) + 1).trim()) bars.push(text.length);
   return bars.slice(0, -1).map((b, i) => {
-    const raw = line.text.slice(b + 1, bars[i + 1]), body = raw.trim(), at = line.from + b + 1;
+    const raw = text.slice(b + 1, bars[i + 1]), body = raw.trim(), at = row.from + b + 1;
     const from = body ? at + raw.indexOf(body) : at + Math.min(1, raw.length);
-    return { start: at, end: at + raw.length, from, to: from + body.length };
+    return { end: at + raw.length, from, to: from + body.length };
   });
 }
 export const tableMove = dir => view => {
@@ -124,21 +139,18 @@ export const tableMove = dir => view => {
   if (state.selection.ranges.length > 1) return false;
   const table = inside(state, sel.head, /^Table$/);
   if (!table) return false;
-  const top = state.doc.lineAt(table.from).number, bottom = state.doc.lineAt(table.to).number, cells = [];
-  let cols = 0;
-  for (let n = top; n <= bottom; n++) {
-    if (n === top + 1) continue; // the --- row
-    const row = cellsOf(state.doc.line(n));
-    if (n === top) cols = row.length;
-    cells.push(...row);
-  }
+  const rows = [table.getChild("TableHeader"), ...table.getChildren("TableRow")].filter(Boolean);
+  if (!rows.length) return false;
+  const cells = rows.flatMap(r => cellsOf(state, r)), cols = cellsOf(state, rows[0]).length;
+  const here = state.doc.lineAt(sel.head).number, onRule = here === state.doc.lineAt(rows[0].from).number + 1;
   let i = cells.findIndex(c => sel.head <= c.end);
-  if (i < 0) i = cells.length - 1;
-  const next = cells[i + dir];
+  if (i < 0) i = onRule ? cells.length : cells.length - 1;
+  const next = cells[onRule && dir > 0 ? i : i + dir]; // from the --- row, the first cell below it
   if (next) view.dispatch({ selection: { anchor: next.from, head: next.to }, scrollIntoView: true, userEvent: "select" });
   else if (dir > 0) {
-    const end = state.doc.line(bottom).to, indent = /^\s*/.exec(state.doc.line(bottom).text)[0];
-    view.dispatch({ changes: { from: end, insert: "\n" + indent + "|" + "       |".repeat(cols) }, selection: { anchor: end + indent.length + 3 }, scrollIntoView: true, userEvent: "input" });
+    const last = state.doc.lineAt(table.to), row = rows.at(-1), rowLine = state.doc.lineAt(row.from);
+    const lead = carry(state.doc.sliceString(rowLine.from, row.from));
+    view.dispatch({ changes: { from: last.to, insert: "\n" + lead + "|" + "       |".repeat(cols) }, selection: { anchor: last.to + lead.length + 3 }, scrollIntoView: true, userEvent: "input" });
   }
   return true;
 };
@@ -148,14 +160,21 @@ export const mathSyntax = {
   defineNodes: [{ name: "InlineMath", style: tags.special(tags.string) }, { name: "BlockMath", block: true, style: { "BlockMath/...": tags.special(tags.string) } }],
   parseInline: [{ name: "InlineMath", before: "Escape", parse(cx, next, pos) {
     if (next !== 36) return -1;
-    const rest = cx.slice(pos, cx.end), m = /^\$\$(?:\\[^]|[^\\$])+\$\$/.exec(rest) || /^\$(?![\s$])(?:\\[^]|[^\\$])*?(?:\\[^]|[^\\$\s])\$(?!\d)/.exec(rest);
+    const rest = cx.slice(pos, cx.end), m = /^\$\$(?:\\[^\n]|[^\\$\n])+\$\$/.exec(rest) || /^\$(?![\s$])(?:\\[^\n]|[^\\$\n])*?(?:\\[^\n]|[^\\$\s])\$(?!\d)/.exec(rest);
     return m ? cx.addElement(cx.elt("InlineMath", pos, pos + m[0].length)) : -1;
   } }],
   parseBlock: [{ name: "BlockMath", before: "FencedCode", endLeaf: (cx, line) => /^\$\$\s*$/.test(line.text.slice(line.pos)), parse(cx, line) {
     if (!/^\$\$\s*$/.test(line.text.slice(line.pos))) return false;
     const from = cx.lineStart + line.pos;
-    while (cx.nextLine()) if (/^\s*\$\$\s*$/.test(line.text)) { cx.nextLine(); break; }
-    cx.addElement(cx.elt("BlockMath", from, cx.prevLineEnd()));
+    const marks = [];
+    let end = from + 2;
+    // A list item or quote that ends also ends the math, as in the preview.
+    while (cx.nextLine() && line.depth >= cx.stack.length) {
+      marks.push(...line.markers);
+      end = cx.lineStart + line.text.length;
+      if (/^\s*\$\$\s*$/.test(line.text.slice(line.pos))) { cx.nextLine(); break; }
+    }
+    cx.addElement(cx.elt("BlockMath", from, end, marks));
     return true;
   } }],
 };

@@ -31,8 +31,10 @@ void addPending(const char *path) {
 // Dropped files open as documents. Everything else keeps the normal web behaviour.
 @interface Page : WKWebView
 @property(weak) App *app;
+@property NSEvent *press; // the last mouse press, needed to start moving the window
 @end
 @implementation Page
+- (void)mouseDown:(NSEvent *)e { self.press = e; [super mouseDown:e]; }
 // Reloading or following a link from the menu would throw away unsaved text.
 - (void)willOpenMenu:(NSMenu *)menu withEvent:(NSEvent *)e {
   [super willOpenMenu:menu withEvent:e];
@@ -89,6 +91,14 @@ void addPending(const char *path) {
     NSArray *list = pending ?: @[];
     pending = nil;
     reply(take(goRestore((char *)json(list).UTF8String)), nil);
+  } else if ([m isEqual:@"grab"]) { // the top bar was pressed
+    NSEvent *press = ((Page *)self.web).press;
+    if (press.clickCount == 2) {
+      NSString *act = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+      if ([act isEqual:@"Minimize"]) [self.window performMiniaturize:nil];
+      else if (![act isEqual:@"None"]) [self.window performZoom:nil];
+    } else if (press && (NSEvent.pressedMouseButtons & 1)) [self.window performWindowDragWithEvent:press];
+    reply(@"{}", nil);
   } else if ([m isEqual:@"dirty"]) {
     self.dirty = [args[@"on"] boolValue];
     reply(@"{}", nil);
@@ -235,7 +245,10 @@ void addPending(const char *path) {
   WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
   [cfg setURLSchemeHandler:self forURLScheme:@"lightedit"];
   [cfg.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"le"];
-  NSRect r = NSMakeRect(0, 0, 1100, 740);
+  // Always opens at this size: about 130 columns of code in one pane, and with a
+  // split about 65 columns or 35 Korean letters a line in the preview, 33 lines high.
+  NSSize room = NSScreen.mainScreen.visibleFrame.size;
+  NSRect r = NSMakeRect(0, 0, MIN(1200, room.width * 0.95), MIN(820, room.height * 0.95));
   Page *page = [[Page alloc] initWithFrame:r configuration:cfg];
   page.app = self;
   page.navigationDelegate = self;
@@ -252,7 +265,6 @@ void addPending(const char *path) {
   self.window.delegate = self;
   self.window.contentView = page;
   [self.window center];
-  [self.window setFrameAutosaveName:here ? @"here" : @"main"];
   // Come to the space in use, full screen ones included, instead of switching to the desktop.
   if (here) self.window.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
   self.mayLoad = YES;
@@ -274,5 +286,27 @@ void runApp(void) {
     NSApp.activationPolicy = here ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular;
     NSApp.delegate = app;
     [NSApp run];
+  }
+}
+
+// ---- default app for file types ----
+char *typeFor(const char *ext) { @autoreleasepool { return strdup([UTType typeWithFilenameExtension:@(ext)].identifier.UTF8String ?: ""); } }
+char *appFor(const char *type) {
+  @autoreleasepool {
+    UTType *t = [UTType typeWithIdentifier:@(type)];
+    return strdup((t ? [NSWorkspace.sharedWorkspace URLForApplicationToOpenContentType:t].path.UTF8String : NULL) ?: "");
+  }
+}
+int setApp(const char *type, const char *app) {
+  @autoreleasepool {
+    UTType *t = [UTType typeWithIdentifier:@(type)];
+    if (!t) return 0;
+    __block int ok = -1;
+    [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:[NSURL fileURLWithPath:@(app)] toOpenContentType:t completionHandler:^(NSError *e) {
+      dispatch_async(dispatch_get_main_queue(), ^{ ok = e == nil; });
+    }];
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:20];
+    while (ok < 0 && end.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    return ok == 1;
   }
 }

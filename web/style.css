@@ -39,7 +39,7 @@ button:hover, select:hover { background: color-mix(in srgb, var(--ink) 9%, trans
 .tab.dirty button:not(:hover) span { display: none; }
 .tab.dirty button:not(:hover)::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
 #new { font-size: 18px; width: 28px; padding: 0; flex: none; }
-.grip { flex: 1; align-self: stretch; min-width: 24px; }
+.grip { flex: 1; align-self: stretch; min-width: 48px; } /* always leaves room to grab the window */
 #bar > button { flex: none; }
 button[aria-pressed="true"] { background: var(--lamp); color: #1b2436; }
 

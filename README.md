@@ -4,6 +4,8 @@ A small macOS editor for code and Markdown. Build it with `./build.sh` (Go, Node
 
 `./install.sh` also adds the `ledit` command. `ledit notes.md` opens one window over the current screen and saves to that file. A name that does not exist yet is created on the first save. `ledit -w` waits until the window closes, for example as `git config core.editor "ledit -w"`.
 
+`ledit --default` makes LightEdit open text files on a double click, and `ledit --undo-default` goes back to the apps used before. Web pages, csv, svg and property lists keep their own apps.
+
 In a Markdown file, type `/` at the start of a line or after a space to insert headings, lists, tables, code blocks, links, images, the date and math.
 `/표 3x4` makes 3 columns and 4 rows, and `/코드 js` picks the language. Tab and Shift-Tab move between table cells. LaTeX goes between `$…$` or on lines between `$$` marks.
 

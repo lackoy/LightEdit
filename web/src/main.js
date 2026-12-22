@@ -108,17 +108,19 @@ const phrases = EditorState.phrases.of({
   "Completions": "자동완성", "Diagnostics": "문법 오류", "No diagnostics": "문법 오류 없음", "Fold line": "접기", "Unfold line": "펼치기", "folded code": "접힌 코드", "unfold": "펼치기",
 });
 
+let chosen = false; // the arrow keys picked an entry in the open list
+const choose = down => view => { const done = moveCompletionSelection(down)(view); if (done) chosen = true; return done; };
 const primary = f => view => f(view.leDoc.views[0]);
 const keys = Prec.high(keymap.of([
   { key: "Mod-z", run: primary(undo), preventDefault: true },
   { key: "Mod-Shift-z", run: primary(redo), preventDefault: true },
   { key: "Tab", run: acceptCompletion },
   { key: "Tab", run: tableMove(1), shift: tableMove(-1) },
-  { key: "Enter", run: v => !!selectedCompletion(v.state)?.slash && acceptCompletion(v) },
+  { key: "Enter", run: v => { const c = selectedCompletion(v.state); return !!c?.slash && (!c.midline || chosen) && acceptCompletion(v); } },
   { key: "Ctrl-Space", run: startCompletion },
   { key: "Escape", run: closeCompletion },
-  { key: "ArrowDown", run: moveCompletionSelection(true) },
-  { key: "ArrowUp", run: moveCompletionSelection(false) },
+  { key: "ArrowDown", run: choose(true) },
+  { key: "ArrowUp", run: choose(false) },
   { key: "F8", run: nextDiagnostic },
 ]));
 
@@ -230,7 +232,7 @@ function extensions(d) {
         if (!tr.docChanged || tr.annotation(synced)) continue;
         for (const v of d.views) if (v !== from) v.dispatch({ changes: tr.changes, annotations: synced.of(true) });
       }
-      if (u.docChanged) { renderTabs(); schedulePreview(); queueDraft(d); }
+      if (u.docChanged) { chosen = false; renderTabs(); schedulePreview(); queueDraft(d); }
       if (u.focusChanged && from.hasFocus) { const p = panes.find(p => p.view === from); if (p) activate(p); }
       renderStatus();
     }),
@@ -353,20 +355,24 @@ function schedulePreview(wait = 120) {
     syncScroll(panes[0]);
   }, wait);
 }
-const mathCache = new Map(); // so typing does not typeset every formula again
+let mathCache = new Map(); // so typing does not typeset every formula again
+const MACROS = /\\(?:[egx]?def|(?:future)?let|global|long|(?:re|provide)?(?:new)?command|DeclareMathOperator)(?![a-zA-Z])/;
 function renderMath(root) {
+  const used = new Map();
   for (const box of root.querySelectorAll(".math")) {
     const tex = box.textContent, display = box.classList.contains("display"), key = display + tex;
-    let done = mathCache.get(key);
+    let done = used.get(key) || mathCache.get(key);
     if (!done) {
       done = el("span");
-      try { temml.render(tex, done, { displayMode: display, trust: false, throwOnError: true, errorColor: "#e5534b", maxExpand: 500, maxSize: [20, 200] }); }
+      // A few short macros can grow into megabytes, so formulas that define any stay as text.
+      try { if (MACROS.test(tex)) throw new Error("사용자 정의 매크로는 지원하지 않습니다"); temml.render(tex, done, { displayMode: display, trust: false, throwOnError: true, errorColor: "#e5534b", maxExpand: 500, maxSize: [20, 200] }); }
       catch (e) { done.className = "bad"; done.textContent = tex.trim(); done.title = "수식 오류: " + e.message; }
-      if (mathCache.size > 1000) mathCache.clear();
-      mathCache.set(key, done);
+      done.querySelectorAll("[id]").forEach(e => e.removeAttribute("id")); // \\label must not take the ids of the app
     }
+    used.set(key, done);
     box.replaceChildren(done.cloneNode(true));
   }
+  mathCache = used;
 }
 function syncScroll(p) {
   const out = panes[1];
@@ -467,7 +473,7 @@ function opened(list) {
     if (f.lang) setLang(last, byId(f.lang));
     if (f.draft != null) {
       last.state = last.state.update({ changes: { from: 0, to: last.state.doc.length, insert: f.draft } }).state;
-      queueDraft(last);
+      sendDraft(last);
       notice("화면이 다시 시작되어 열린 파일과 저장하지 않은 내용을 복원했습니다");
     }
     if (f.new) notice(`새 파일입니다. 저장하면 ${f.dir}/${f.name}에 만들어집니다`);
@@ -481,10 +487,14 @@ function opened(list) {
 // Keeps a copy of unsaved text outside the page, in case the page process dies.
 function queueDraft(d) {
   clearTimeout(d.draftTimer);
-  d.draftTimer = setTimeout(() => {
-    if (docs.includes(d) && isDirty(d)) call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: text(d).toString() });
-    else call("draft", { key: d.key, clean: true });
-  }, 800);
+  d.draftSince ||= Date.now(); // steady typing must not put it off for more than two seconds
+  d.draftTimer = setTimeout(sendDraft, Math.max(0, Math.min(800, d.draftSince + 2000 - Date.now())), d);
+}
+function sendDraft(d) {
+  clearTimeout(d.draftTimer);
+  d.draftSince = 0;
+  if (docs.includes(d) && isDirty(d)) return call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: text(d).toString() });
+  return call("draft", { key: d.key, clean: true });
 }
 async function save(d, as) {
   const doc = text(d), content = doc.toString();
@@ -568,6 +578,9 @@ const commands = {
 };
 window.LE = { run: name => commands[name]?.(), opened };
 
+$("bar").addEventListener("mousedown", e => {
+  if (e.button === 0 && !e.target.closest("button, .tab")) { e.preventDefault(); call("grab"); }
+});
 for (const id of ["new", "open", "save", "preview", "split"]) $(id).addEventListener("click", commands[id]);
 $("problems").addEventListener("click", () => { const v = editPane().view; v.focus(); nextDiagnostic(v); });
 for (const l of LANGS) { const o = el("option", "", l.name); o.value = l.id; $("lang").append(o); }
@@ -582,4 +595,4 @@ panes.push(makePane());
 active = panes[0];
 $("panes").append(panes[0].root);
 openInPane(addDoc({}));
-call("ready").then(opened);
+call("ready").then(list => { opened(list); call("restored"); });

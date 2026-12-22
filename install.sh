@@ -3,16 +3,60 @@
 set -e
 cd "$(dirname "$0")"
 ./build.sh
-mkdir -p ~/Applications ~/.local/bin
-rm -rf ~/Applications/LightEdit.app
-cp -R LightEdit.app ~/Applications/
-cat > ~/.local/bin/ledit <<'E'
+apps=~/Applications share=~/.local/share/lightedit bin=~/.local/bin
+mkdir -p "$apps" "$share" "$bin"
+
+# Puts a finished copy in place, so a failed copy never leaves the app missing.
+swap() {
+  rm -rf "$2.old"
+  if [ -e "$2" ]; then mv "$2" "$2.old"; fi
+  mv "$1" "$2" || { [ -e "$2.old" ] && mv "$2.old" "$2"; exit 1; }
+  rm -rf "$2.old"
+}
+
+# ledit windows run as an app of their own. Otherwise macOS would send files
+# opened in Finder to a ledit window that happens to be open.
+rm -rf "$share/new.app" "$apps/.LightEdit-new.app"
+cp -cR LightEdit.app "$share/new.app" 2>/dev/null || cp -R LightEdit.app "$share/new.app"
+plist="$share/new.app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.lightedit.ledit" -c "Delete :CFBundleDocumentTypes" -c "Add :LSUIElement bool true" "$plist"
+codesign --force --sign - "$share/new.app" 2>/dev/null
+swap "$share/new.app" "$share/ledit.app"
+
+cp -cR LightEdit.app "$apps/.LightEdit-new.app" 2>/dev/null || cp -R LightEdit.app "$apps/.LightEdit-new.app"
+swap "$apps/.LightEdit-new.app" "$apps/LightEdit.app"
+# macOS should know only the installed copy, not the one in this folder.
+ls=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+"$ls" -u "$PWD/LightEdit.app" 2>/dev/null || true
+"$ls" -f "$apps/LightEdit.app"
+
+cat > "$bin/.ledit-new" <<'E'
 #!/bin/sh
-# ledit [-w] [file ...]   edit files in a LightEdit window; -w waits until it closes
-app="$HOME/Applications/LightEdit.app/Contents/MacOS/LightEdit"
+usage="usage: ledit [-w] [--] [file ...]
+  -w               wait until the window closes
+  --default        open text files with LightEdit on a double click
+  --undo-default   go back to the apps used before"
+app="$HOME/.local/share/lightedit/ledit.app/Contents/MacOS/LightEdit"
+main="$HOME/Applications/LightEdit.app/Contents/MacOS/LightEdit"
 [ -x "$app" ] || { echo "ledit: $app not found. Run install.sh again." >&2; exit 1; }
-[ "$1" = "-w" ] && { shift; exec "$app" --here "$@" 2>/dev/null; }
-nohup "$app" --here "$@" >/dev/null 2>&1 &
+wait=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -w) wait=1; shift ;;
+    --) shift; break ;;
+    -h|--help) echo "$usage"; exit 0 ;;
+    --default) exec "$main" --set-default ;;
+    --undo-default) exec "$main" --undo-default ;;
+    -*) echo "ledit: unknown option $1 (for a file, use: ledit -- $1)" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+[ -n "$wait" ] && exec "$app" --here -- "$@" 2>/dev/null
+nohup "$app" --here -- "$@" >/dev/null 2>&1 &
 E
-chmod +x ~/.local/bin/ledit
-echo "ledit is ready"
+chmod +x "$bin/.ledit-new"
+mv -f "$bin/.ledit-new" "$bin/ledit"
+case ":$PATH:" in
+  *":$bin:"*) echo "ledit is ready" ;;
+  *) echo "ledit is installed. Add $bin to your PATH to use it." ;;
+esac

@@ -235,3 +235,52 @@ func TestOpenNamedCreatesOnSave(t *testing.T) {
 		t.Fatal("missing folder accepted")
 	}
 }
+
+func TestDanglingLinkCreatesTarget(t *testing.T) {
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+	dir := t.TempDir()
+	os.Symlink("target.md", filepath.Join(dir, "link.md"))
+	o := c.openNamed(filepath.Join(dir, "link.md"))
+	if r := c.save(params{Fid: o.Fid, Text: "hi"}); o.Err != "" || r != (result{}) {
+		t.Fatalf("%+v %+v", o, r)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "target.md")); string(got) != "hi" {
+		t.Fatalf("%q", got)
+	}
+	if _, err := os.Readlink(filepath.Join(dir, "link.md")); err != nil {
+		t.Fatal("link replaced")
+	}
+}
+
+func TestSaveInLockedFolder(t *testing.T) {
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+	dir := t.TempDir()
+	p := put(t, filepath.Join(dir, "a"), "a longer text")
+	o := c.open(p)
+	os.Chmod(dir, 0o500)
+	defer os.Chmod(dir, 0o700)
+	if r := c.save(params{Fid: o.Fid, Text: "short"}); r != (result{}) {
+		t.Fatalf("%+v", r)
+	}
+	if got, _ := os.ReadFile(p); string(got) != "short" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestRestoreTwiceAndNewFiles(t *testing.T) {
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+	dir := t.TempDir()
+	c.openNamed(filepath.Join(dir, "new.md"))
+	c.open(put(t, filepath.Join(dir, "a"), "disk"))
+	c.call("draft", []byte(`{"key":1,"fid":2,"text":"typed"}`))
+	for range 2 { // the second crash comes before the page has sent its drafts again
+		l := c.restore()
+		if len(l) != 2 || !l[0].New || l[0].Err != "" || l[1].Draft == nil || *l[1].Draft != "typed" {
+			t.Fatalf("%+v", l)
+		}
+	}
+	c.call("restored", []byte(`{}`))
+	if l := c.restore(); l[1].Draft != nil {
+		t.Fatal("old draft came back")
+	}
+}

@@ -24,11 +24,17 @@ import (
 func init() { runtime.LockOSThread() } // Cocoa needs the main thread
 
 func main() {
+	files := false
 	for _, a := range os.Args[1:] {
-		if a == "--here" { // started by the ledit command
-			C.here = 1
-		}
-		if strings.HasPrefix(a, "-") {
+		if !files && strings.HasPrefix(a, "-") {
+			switch a {
+			case "--": // everything after this is a file
+				files = true
+			case "--here": // started by the ledit command
+				C.here = 1
+			case "--set-default", "--undo-default":
+				os.Exit(defaultApp(a == "--undo-default"))
+			}
 			continue
 		}
 		if p, err := filepath.Abs(a); err == nil {

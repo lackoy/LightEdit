@@ -50,6 +50,8 @@ type core struct {
 	files  map[int]*file
 	drafts map[int]params // unsaved text by page key, for when the page process dies
 	last   int
+
+	restored []params // see restore
 }
 
 var app = &core{files: map[int]*file{}, drafts: map[int]params{}}
@@ -88,16 +90,30 @@ type params struct {
 
 var bom = []byte("\xef\xbb\xbf")
 
-// realPath follows symlinks so that saving keeps the link and changes its target.
+// realPath follows symlinks so that saving keeps the link and changes its
+// target, also when the target does not exist yet.
 func realPath(p string) (string, error) {
 	p, err := filepath.Abs(p)
 	if err != nil {
 		return "", err
 	}
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r, nil
+	for range 40 {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r, nil
+		}
+		if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+			p = filepath.Join(dir, filepath.Base(p))
+		}
+		target, err := os.Readlink(p)
+		if err != nil {
+			return p, nil // a plain name that does not exist yet
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(p), target)
+		}
+		p = target
 	}
-	return p, nil
+	return "", syscall.ELOOP
 }
 
 func explain(path string, err error) string {
@@ -121,34 +137,49 @@ func (c *core) byPath(path string) int {
 }
 
 // restore starts a fresh page. After a page crash it hands back what was open.
+// The drafts stay in c.restored until the new page has sent its own copies, so a
+// second crash in between loses nothing.
 func (c *core) restore() []opened {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	files, drafts := c.files, c.drafts
-	c.files, c.drafts = map[int]*file{}, map[int]params{}
+	files, drafts := c.files, slices.Collect(maps.Values(c.drafts))
+	if c.restored != nil {
+		drafts = c.restored
+	}
+	c.files, c.drafts, c.restored = map[int]*file{}, map[int]params{}, nil
 	byFile, out := map[int]params{}, []opened{}
 	for _, d := range drafts {
 		if files[d.Fid] != nil {
 			byFile[d.Fid] = d
 		} else {
+			d.Fid = 0
+			c.restored = append(c.restored, d)
 			out = append(out, opened{Name: d.Name, Draft: &d.Text, Lang: d.Lang})
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(files)) {
-		o := c.load(files[id].path)
-		if d, ok := byFile[id]; ok {
-			if o.Err != "" {
-				p := files[id].path
-				o = opened{Name: filepath.Base(p), Dir: filepath.Dir(p)}
-				c.last++
-				o.Fid = c.last
-			}
-			c.files[o.Fid] = files[id] // the old time stamp keeps conflict detection working
+		f := files[id]
+		o := c.load(f.path)
+		d, hasDraft := byFile[id]
+		if o.Err != "" && (hasDraft || f.mod.IsZero()) {
+			o = c.create(f.path)
+		}
+		if hasDraft {
+			c.files[o.Fid] = f // the old time stamp keeps conflict detection working
 			o.Draft, o.Lang = &d.Text, d.Lang
+			d.Fid = o.Fid
+			c.restored = append(c.restored, d)
 		}
 		out = append(out, o)
 	}
 	return out
+}
+
+// create hands out a number for a file that the first save will make.
+func (c *core) create(path string) opened {
+	c.last++
+	c.files[c.last] = &file{path: path}
+	return opened{Fid: c.last, Name: filepath.Base(path), Dir: filepath.Dir(path), New: true}
 }
 
 func (c *core) open(path string) opened {
@@ -162,20 +193,18 @@ func (c *core) open(path string) opened {
 func (c *core) openNamed(path string) opened {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-		return c.load(path)
-	}
-	dir, err := realPath(filepath.Dir(path))
+	path, err := realPath(path)
 	if err != nil {
 		return opened{Err: explain(path, err)}
 	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return c.load(path)
+	}
+	dir := filepath.Dir(path)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return opened{Err: dir + ": 폴더가 없습니다."}
 	}
-	name := filepath.Base(path)
-	c.last++
-	c.files[c.last] = &file{path: filepath.Join(dir, name)}
-	return opened{Fid: c.last, Name: name, Dir: dir, New: true}
+	return c.create(path)
 }
 
 // load always reads the file again under a new number. The page closes that
@@ -264,7 +293,9 @@ func (c *core) saveAs(path string, p params) result {
 	return result{Fid: id, Name: filepath.Base(path), Dir: filepath.Dir(path)}
 }
 
-// write replaces the file in one step, so a crash or a full disk never leaves half a file.
+// write replaces the file in one step, so a crash or a full disk never leaves
+// half a file. Files with hard links, or in folders that cannot be changed, are
+// written in place.
 func (f *file) write(text string) error {
 	if f.eol != "" && f.eol != "\n" {
 		text = strings.ReplaceAll(text, "\n", f.eol)
@@ -272,34 +303,32 @@ func (f *file) write(text string) error {
 	if f.bom {
 		text = string(bom) + text
 	}
-	mode := fs.FileMode(0o644)
-	st, err := os.Stat(f.path)
-	if err == nil {
-		mode = st.Mode().Perm()
+	mode, exists, linked := fs.FileMode(0o644), false, false
+	if st, err := os.Stat(f.path); err == nil {
+		mode, exists = st.Mode().Perm(), true
+		if s, ok := st.Sys().(*syscall.Stat_t); ok {
+			linked = s.Nlink > 1
+		}
 		// Renaming over a read-only file would succeed, so ask for write access first.
 		h, err := os.OpenFile(f.path, os.O_WRONLY, 0)
 		if err != nil {
 			return err
 		}
-		if s, ok := st.Sys().(*syscall.Stat_t); ok && s.Nlink > 1 {
-			// Replacing the file would cut its hard links, so write into it instead.
-			err := h.Truncate(0)
-			if err == nil {
-				_, err = h.WriteString(text)
-			}
-			if err = errors.Join(err, h.Sync(), h.Close()); err != nil {
-				return err
-			}
-			return f.stamp()
-		}
 		h.Close()
 	}
-	exists := err == nil
 	tmp, err := os.CreateTemp(filepath.Dir(f.path), ".lightedit-*")
+	if exists && errors.Is(err, fs.ErrPermission) {
+		return f.writeInPlace(text)
+	}
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	keep := false
+	defer func() {
+		if !keep {
+			os.Remove(tmp.Name())
+		}
+	}()
 	_, err = tmp.WriteString(text)
 	if exists {
 		// Some volumes have no extended attributes. That must not block saving.
@@ -309,7 +338,29 @@ func (f *file) write(text string) error {
 	if err != nil {
 		return err
 	}
+	if linked {
+		if err := f.writeInPlace(text); err != nil {
+			keep = true // the only complete copy on disk
+			return fmt.Errorf("저장이 중간에 멈췄습니다. 전체 내용은 %s에 있습니다. (%v)", tmp.Name(), err)
+		}
+		return nil
+	}
 	if err := os.Rename(tmp.Name(), f.path); err != nil {
+		return err
+	}
+	return f.stamp()
+}
+
+func (f *file) writeInPlace(text string) error {
+	h, err := os.OpenFile(f.path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = h.WriteString(text)
+	if err == nil {
+		err = h.Truncate(int64(len(text)))
+	}
+	if err = errors.Join(err, h.Sync(), h.Close()); err != nil {
 		return err
 	}
 	return f.stamp()
@@ -354,6 +405,11 @@ func (c *core) call(method string, body []byte) any {
 		} else {
 			c.drafts[p.Key] = p
 		}
+		c.mu.Unlock()
+		return result{}
+	case "restored":
+		c.mu.Lock()
+		c.restored = nil
 		c.mu.Unlock()
 		return result{}
 	case "render":

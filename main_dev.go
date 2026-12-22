@@ -35,6 +35,8 @@ func main() {
 				list = append(list, app.openNamed(a))
 			}
 			w.Write(toJSON(list))
+		case "grab":
+			w.Write([]byte("{}"))
 		case "confirm":
 			w.Write([]byte("1"))
 		case "openDialog":
