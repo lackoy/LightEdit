@@ -91,11 +91,15 @@
   await fresh("a\n    b\n        c\n    d"); is("by four spaces", steps(), ["4", "0121"]);
   await fresh("a\n\tb\n\t\tc"); is("by tabs", steps(), ["4", "012"]);
   await fresh("/*\n * a\n * b\n * c\n * d\n */\n\tx\n\t\ty"); is("comments do not hide the tabs", steps(), ["4", "00000012"]);
+  await fresh("* a\n  * b\n    * c\n  * b\n    * c"); is("a list with stars", steps(), ["2", "01212"]);
   await fresh("a\n\u3000\u3000b"); is("wide spaces are text", steps()[1], "00");
   await fresh("a\n\tb\n\t\tc");
   const c = $(".pane.lit .ind-2"), size = parseFloat(getComputedStyle(c).backgroundSize), range = document.createRange(), t = document.createTreeWalker(c, 4);
   let at0; while (t.nextNode()) if (t.currentNode.data.includes("c")) { range.setStart(t.currentNode, t.currentNode.data.indexOf("c")); range.setEnd(t.currentNode, t.currentNode.data.indexOf("c") + 1); at0 = range.getBoundingClientRect().left; }
   is("the colours end where the text starts", Math.abs(c.getBoundingClientRect().left + 6 + size - at0) < 1);
+
+  const began = performance.now(); LE.opened([{ fid: 9999, name: "long.md", dir: "/x", text: "# a" + " ".repeat(100000) + "b\n" }]); await wait(300);
+  is("a very long line does not stop the window", [tab(), performance.now() - began < 3000], ["long.md", true]); LE.run("close"); await wait(100);
 
   // Side bar
   const hidden = () => !tree.offsetWidth;

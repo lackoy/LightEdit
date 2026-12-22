@@ -107,8 +107,7 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
     return;
   }
   if ([m isEqual:@"edit"]) { // from the viewer to an editor window
-    // Only right after a key or a click, so that no page code can do it alone.
-    BOOL asked = NSProcessInfo.processInfo.systemUptime - ((Page *)self.web).used < 2;
+    BOOL asked = goMayEdit(NSProcessInfo.processInfo.systemUptime - ((Page *)self.web).used, NSWorkspace.sharedWorkspace.voiceOverEnabled);
     NSString *path = view && asked ? take(goPath([args[@"fid"] intValue])) : nil;
     NSTask *t = [NSTask new];
     t.executableURL = NSBundle.mainBundle.executableURL;

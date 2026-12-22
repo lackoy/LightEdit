@@ -11,7 +11,7 @@ function stepOf(state) {
   let last = 0, tabs = 0, spaces = 0, n = 0;
   for (const it = state.doc.iterLines(1, Math.min(state.doc.lines, 400) + 1); !it.next().done && n < 400; n++) {
     const lead = /^[ \t]*/.exec(it.value.slice(0, 200))[0], next = it.value[lead.length];
-    if (!next || next === "*") continue; // blank, or inside a block comment
+    if (!next || next === "*" && lead.length % 2) continue; // blank, or inside a block comment
     if (lead[0] === "\t") { tabs++; continue; }
     if (lead.length > 1) spaces++;
     const by = lead.length - last;

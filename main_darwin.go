@@ -106,6 +106,14 @@ func goViewerMay(method *C.char) C.int {
 	return 0
 }
 
+//export goMayEdit
+func goMayEdit(sinceInput C.double, voiceOver C.int) C.int {
+	if mayEdit(float64(sinceInput), voiceOver != 0) {
+		return 1
+	}
+	return 0
+}
+
 //export goPath
 func goPath(fid C.int) *C.char { return C.CString(app.path(int(fid))) }
 

@@ -100,6 +100,18 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
   .cm-panel.cm-search label:has([name="re"]) { grid-area: 3 / 1 !important; justify-self: end; }
   .cm-panel.cm-search button[name="replaceAll"] { grid-area: 3 / 2 / auto / span 3 !important; margin-left: 0 !important; }
 }
+@container (max-width: 280px) { /* the buttons get rows of their own */
+  .cm-panel.cm-search { grid-template-columns: repeat(3, max-content) !important; }
+  .cm-panel.cm-search .cm-textfield[name="search"] { grid-area: 1 / 1 / auto / -1 !important; }
+  .cm-panel.cm-search .cm-textfield { width: calc(100cqw - 56px) !important; max-width: 100%; } /* beside the close button */
+  .cm-panel.cm-search button[name="next"] { grid-area: 2 / 1 !important; }
+  .cm-panel.cm-search button[name="prev"] { grid-area: 2 / 2 !important; }
+  .cm-panel.cm-search .cm-textfield[name="replace"] { grid-area: 3 / 1 / auto / -1 !important; }
+  .cm-panel.cm-search button[name="replace"] { grid-area: 4 / 1 !important; }
+  .cm-panel.cm-search button[name="replaceAll"] { grid-area: 4 / 2 / auto / span 2 !important; }
+  .cm-panel.cm-search label:has([name="case"]) { grid-area: 5 / 1 !important; }
+  .cm-panel.cm-search label:has([name="re"]) { grid-area: 5 / 2 !important; justify-self: start; }
+}
 .pane .body { flex: 1; min-height: 0; overflow: hidden; }
 .divider { flex: none; width: 7px; margin: 0 -3px; z-index: 5; cursor: col-resize; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
 .divider:hover, .divider:focus-visible, .divider.drag { background: var(--lamp); outline: 0; }

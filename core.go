@@ -448,6 +448,14 @@ func viewerMay(method string) bool {
 	return slices.Contains([]string{"ready", "grab", "theme", "browse", "quit", "edit", "render"}, method)
 }
 
+// mayEdit tells whether the viewer may start the editor now: only within two
+// seconds after a key, a click or a menu command. Page code could still wait for
+// one; it can only open a file that was given to lcat. VoiceOver presses buttons
+// without a key or a click, so there the time says nothing.
+func mayEdit(sinceInput float64, voiceOver bool) bool {
+	return voiceOver || sinceInput >= 0 && sinceInput < 2
+}
+
 // call answers one request from the page.
 func (c *core) call(method string, body []byte) any {
 	var p params

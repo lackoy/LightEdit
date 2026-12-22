@@ -646,3 +646,26 @@ func TestAllFilesWhileFoldersChange(t *testing.T) {
 	close(stop)
 	<-done
 }
+
+func TestMayEdit(t *testing.T) {
+	for _, c := range []struct {
+		since     float64
+		voiceOver bool
+		want      bool
+	}{{0, false, true}, {1.9, false, true}, {2, false, false}, {90000, false, false}, {-1, false, false}, {90000, true, true}} {
+		if got := mayEdit(c.since, c.voiceOver); got != c.want {
+			t.Errorf("mayEdit(%v, %v) = %v", c.since, c.voiceOver, got)
+		}
+	}
+}
+
+func TestViewerMay(t *testing.T) {
+	for _, m := range []string{"save", "saveDialog", "openDialog", "trash", "create", "rename", "files", "", "edit\x00", "EDIT"} {
+		if viewerMay(m) {
+			t.Errorf("the viewer may ask for %q", m)
+		}
+	}
+	if !viewerMay("render") || !viewerMay("edit") {
+		t.Error("the viewer cannot do its work")
+	}
+}

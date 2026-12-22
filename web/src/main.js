@@ -6,7 +6,7 @@ import { syntaxHighlighting, indentOnInput, bracketMatching, foldGutter, foldKey
 import { autocompletion, acceptCompletion, selectedCompletion, closeBrackets, closeBracketsKeymap, startCompletion, closeCompletion, moveCompletionSelection } from "@codemirror/autocomplete";
 import { linter, lintGutter, nextDiagnostic, forEachDiagnostic } from "@codemirror/lint";
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
-import { LANGS, byId, forName, markdownCommands } from "./langs.js";
+import { LANGS, byId, forName, markdownCommands, tooLong } from "./langs.js";
 import { tableMove } from "./slash.js";
 import { indentColors } from "./indent.js";
 import { iconFor, newFile, newFolder } from "./icons.js";
@@ -29,7 +29,9 @@ const text = d => live(d).doc;
 function addDoc({ fid = 0, name, dir = "", text = "" }) {
   const d = { key: ++lastKey, fid, dir, name: name || (++untitled === 1 ? "제목 없음" : `제목 없음 ${untitled}`), views: [], langBox: new Compartment() };
   d.lang = name ? forName(name) : byId("markdown");
+  d.first = text; // what langExtensions looks at while there is no state yet
   d.state = EditorState.create({ doc: text, extensions: extensions(d) });
+  d.first = null;
   d.saved = d.state.doc;
   docs.push(d);
   return d;
@@ -133,7 +135,8 @@ const checker = (lang, d) => [lintGutter(), linter(async view => {
 }, { delay: 350 })];
 
 function langExtensions(lang, d) {
-  const support = lang.make ? lang.make() : [];
+  const whole = () => String(d.first ?? (d.views[0]?.state || d.state).doc);
+  const support = lang.make && !(lang.id === "markdown" && tooLong(lang, whole())) ? lang.make() : [];
   return [
     support,
     lang.check ? checker(lang, d) : [],

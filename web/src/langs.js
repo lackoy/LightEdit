@@ -60,6 +60,12 @@ export const markdownCommands = slashSource(fenced);
 const fences = fenced.map(l =>
   LanguageDescription.of({ name: l.name, alias: [l.id, ...l.ext], load: async () => { const s = l.make(); return s.language ? s : new LanguageSupport(s); } }));
 
+// The Markdown parser needs minutes for one line of 100,000 characters, and nothing can stop it within a line.
+export function tooLong(lang, text) {
+  if (lang.id !== "markdown") return false;
+  for (let at = 0; at < text.length;) { const end = text.indexOf("\n", at), to = end < 0 ? text.length : end; if (to - at > 10000) return true; at = to + 1; }
+  return false;
+}
 export const byId = id => LANGS.find(l => l.id === id) || LANGS[0];
 export function forName(name) {
   if (/^(\.bashrc|\.zshrc|\.profile|\.zprofile)$/.test(name)) return byId("shell");

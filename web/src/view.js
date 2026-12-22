@@ -6,7 +6,7 @@ import { selectAll } from "@codemirror/commands";
 import { search, searchKeymap, openSearchPanel, highlightSelectionMatches } from "@codemirror/search";
 import { highlightTree } from "@lezer/highlight";
 import { StyleModule } from "style-mod";
-import { LANGS, byId, forName } from "./langs.js";
+import { LANGS, byId, forName, tooLong } from "./langs.js";
 import { outline } from "./outline.js";
 import { indentColors } from "./indent.js";
 import { iconFor } from "./icons.js";
@@ -54,12 +54,13 @@ async function show(f) {
 function problem(text) { page = el("p", "problem", text); main.replaceChildren(page); }
 
 function showCode(f, run) {
-  const support = f.lang.make ? f.lang.make() : [];
+  const make = !tooLong(f.lang, f.text) && f.lang.make, support = make ? make() : [];
   main.replaceChildren();
   code = new EditorView({ parent: main, state: EditorState.create({ doc: f.text, extensions: [
     EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0", "aria-label": f.name }),
     lineNumbers(), foldGutter(), highlightSpecialChars(), indentColors, EditorView.lineWrapping, highlightSelectionMatches(), search({ top: true }), phrases,
     keymap.of([{ key: "Mod-a", run: selectAll }, ...searchKeymap]), support, syntaxHighlighting(style), theme, EditorState.tabSize.of(4),
+    EditorView.updateListener.of(u => { if (u.selectionSet && chosen) { chosen = null; markHere(); } }), // the search went elsewhere
   ] }) });
   code.focus();
   const v = code;
@@ -73,10 +74,14 @@ function showCode(f, run) {
   const more = () => {
     if (run !== turn) return;
     if (!read(50) && Date.now() < end) { setTimeout(more, 20); return; }
-    const y = side.scrollTop;
-    fill(); drawSide(); side.scrollTop = y; here = null; markHere();
+    const y = side.scrollTop, focused = marks.find(m => m.row && m.row === document.activeElement), was = chosen;
+    fill();
+    const again = old => old && marks.find(m => m.from === old.from);
+    chosen = again(was) || null;
+    drawSide(); side.scrollTop = y; here = null; markHere();
+    again(focused)?.row?.focus({ preventScroll: true });
   };
-  if (f.lang.make && !read(100)) setTimeout(more, 20);
+  if (make && !read(100)) setTimeout(more, 20);
   fill();
 }
 async function showPage(f, run) {
@@ -103,7 +108,7 @@ async function showPage(f, run) {
 function paint(box) {
   const want = (/language-(\S+)/.exec(box.className)?.[1] || "").toLowerCase(), src = box.textContent;
   const lang = LANGS.find(l => l.id === want || l.ext.includes(want)), made = lang?.make?.();
-  if (!made || src.length > 200000) return;
+  if (!made || src.length > 200000 || tooLong(lang, src)) return;
   const out = document.createDocumentFragment();
   let at = 0;
   highlightTree((made.language || made).parser.parse(src), style, (from, to, cls) => {

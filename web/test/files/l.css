@@ -2,3 +2,8 @@
 @media (width > 1px) {
   p { margin: 0 }
 }
+@container (width > 1px) {
+  i { margin: 0 }
+}
+@keyframes spin { from { margin: 0 } }
+@font-face { font-family: x }
