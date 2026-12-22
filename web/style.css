@@ -72,7 +72,8 @@ button[aria-pressed="true"] { background: var(--lamp); color: #1b2436; }
 .pane:not(.lit) .md code { background: var(--bar); } .pane:not(.lit) .md pre { background: var(--bar); } .pane:not(.lit) .md pre code { background: none; }
 .md blockquote { padding-left: 16px; border-left: 3px solid var(--lamp); color: var(--soft); }
 .md table { border-collapse: collapse; display: block; overflow: auto; }
-.md th, .md td { padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.md th, .md td { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.md :is(th, td):not([align]) { text-align: left; }
 .md img { max-width: 100%; border-radius: 6px; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
 .md .none { color: var(--soft); }

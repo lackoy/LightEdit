@@ -375,9 +375,9 @@ function opened(list) {
     last = docs.find(d => d.fid === f.fid) || addDoc(f);
   }
   if (!last) return;
-  const blank = docs.find(d => !d.fid && d !== last && docs.length === 2 && !text(d).length && !isDirty(d));
   openInPane(last);
-  if (blank && !blank.views.length) { docs.splice(docs.indexOf(blank), 1); untitled = 0; renderTabs(); }
+  const blank = docs.find(d => !d.fid && d !== last && !d.views.length && !text(d).length && !isDirty(d));
+  if (blank) { docs.splice(docs.indexOf(blank), 1); untitled = 0; renderTabs(); }
 }
 async function save(d, as) {
   const doc = text(d), content = doc.toString();
