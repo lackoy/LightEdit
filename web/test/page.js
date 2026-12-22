@@ -107,6 +107,9 @@
   const ask = async t => { act().value = t; act().dispatchEvent(new Event("input", { bubbles: true })); await wait(80); };
   LE.run("findFile"); await wait(300); is("the file used before comes first", rows()[0], "f003.md");
   await ask("in.md"); is("finds a file in a closed folder", rows()[0], "in.md");
+  is("shows what matched", all("#found .row")[0].querySelector("mark")?.textContent, "in.md");
+  await ask("aain"); is("letters apart are shown in the folder and the name", all("#found .row").find(r => r.textContent.includes("in.md")) && [...all("#found .row").find(r => r.textContent.includes("in.md")).querySelectorAll("mark")].map(m => m.textContent), ["in", "aa"]);
+  await ask("in.md");
   key("Enter", { isComposing: true }); is("Enter that ends a Korean letter does not pick", !!$("#finder"));
   key("Enter"); await until(() => tab() === "in.md"); is("Enter opens it", [tab(), !!$("#finder"), act().classList.contains("cm-content")], ["in.md", false, true]);
   LE.run("findFile"); await wait(100); await ask("zzzz"); is("says when nothing is found", $("#found").innerText, "찾는 항목이 없습니다");

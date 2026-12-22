@@ -66,7 +66,7 @@ function showCode(f, run) {
   const fill = () => {
     marks = outline(v.state, f.lang, syntaxTree(v.state)).map(m => ({ ...m,
       top: () => v.lineBlockAt(m.from).top,
-      go: () => v.dispatch({ effects: EditorView.scrollIntoView(m.from, { y: "start", yMargin: 12 }) }) }));
+      go: () => v.dispatch({ effects: EditorView.scrollIntoView(m.from, { y: "start", yMargin: 0 }) }) }));
   };
   // A large file is read in short pieces, so that the window never stops.
   const end = Date.now() + 30000, read = wait => forceParsing(v, v.state.doc.length, wait);
@@ -152,11 +152,11 @@ function markHere() {
   const y = s.scrollTop + 40;
   let low = 0, high = Math.min(marks.length, ROWS); // the last one above y
   while (low < high) { const mid = (low + high) >> 1; if (marks[mid].top() <= y) low = mid + 1; else high = mid; }
-  const now = chosen || marks[low - 1] || null;
+  const now = chosen || marks[Math.max(0, low - 1)];
   if (now === here) return;
   here?.row?.removeAttribute("aria-current");
   here = now;
-  if (now?.row) { now.row.setAttribute("aria-current", "true"); now.row.scrollIntoView({ block: "nearest" }); }
+  if (now.row) { now.row.setAttribute("aria-current", "true"); now.row.scrollIntoView({ block: "nearest" }); }
 }
 const moved = () => { chosen = null; };
 for (const ev of ["wheel", "pointerdown"]) main.addEventListener(ev, moved, { passive: true });
@@ -184,13 +184,16 @@ const commands = {
   bigger: () => zoom(size + 1), smaller: () => zoom(size - 1), actual: () => zoom(15),
 };
 function opened(list) {
-  const first = files.length;
+  let first = null;
   for (const f of list || []) {
-    if (f.top) { files.push({ name: f.top.name, err: "폴더입니다. ledit로 여세요." }); continue; }
+    if (f.top) { const folder = { name: f.top.name, err: "폴더입니다. ledit로 여세요." }; files.push(folder); first ||= folder; continue; }
     const err = f.err || (f.new && "파일이 없습니다.");
-    files.push(err ? { name: f.name || "열지 못한 파일", err } : { ...f, lang: f.lang ? byId(f.lang) : forName(f.name) });
+    const one = err ? { name: f.name || "열지 못한 파일", err } : { ...f, lang: f.lang ? byId(f.lang) : forName(f.name) };
+    const same = err ? -1 : files.findIndex(x => !x.err && x.name === f.name && x.dir === f.dir); // given twice
+    if (same < 0) files.push(one); else files[same] = one;
+    if (!first || same >= 0 && !files.includes(first)) first = one;
   }
-  if (files[first]) show(files[first]);
+  if (first) show(first);
 }
 window.LE = { run: name => commands[name]?.(), opened };
 raw.addEventListener("click", toggleRaw); edit.addEventListener("click", commands.edit);

@@ -9,6 +9,8 @@
   --mono: ui-monospace, "SF Mono", Menlo, "Apple SD Gothic Neo", monospace;
   --ui: -apple-system, "Apple SD Gothic Neo", sans-serif;
   --size: 14px;
+  --fill: 8%; --edge: 38%; /* colours of the indentation */
+  --here: #c48a00; --float: #fafafa; --dim: rgb(0 0 0 / .14);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -16,6 +18,7 @@
     --ink: #dadada; --soft: #a3a3a3; --lamp: #ffd23f; --link: #8fb4ff; --bad: #ff8b96;
     --select: #3d3820; --row: #292929; --code: #2a2a2a;
     --kw: #cfa6f5; --str: #93d1aa; --num: #f0b27e; --fn: #94b6f7; --type: #85cdd8; --com: #a0a0a0;
+    --here: #ffd23f; --float: #272727; --dim: rgb(0 0 0 / .38);
   }
 }
 * { box-sizing: border-box; }
@@ -50,19 +53,19 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 
 #work { flex: 1; display: flex; min-height: 0; }
 #tree { flex: none; width: var(--side, 190px); max-width: 45vw; overflow: auto; padding: 6px 6px 24px; }
-#tree header { display: flex; align-items: center; margin-bottom: 2px; }
+#tree header { display: flex; align-items: center; gap: 2px; margin-bottom: 2px; }
 #tree header button { flex: none; width: 28px; height: 26px; padding: 0; color: var(--soft); }
 #tree h2 { flex: 1; margin: 0; padding: 4px 8px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #tree p { margin: 0; padding: 4px 8px; color: var(--soft); }
 #tree ul { list-style: none; margin: 0; padding: 0; }
-.node { display: flex; align-items: center; width: 100%; height: 26px; padding: 0 8px 0 calc(8px + var(--deep) * 14px); text-align: left; }
+.node { display: flex; align-items: center; width: 100%; height: 26px; padding: 0 8px 0 calc(6px + var(--deep) * 12px); text-align: left; }
 .node span { overflow: hidden; text-overflow: ellipsis; }
-.node::before { content: ""; flex: none; width: 14px; }
-.node[aria-expanded]::before { content: "›"; content: "›" / ""; color: var(--soft); transition: transform .12s; transform-origin: 3px 55%; }
+.node::before { content: ""; flex: none; width: 12px; height: 12px; margin-right: 2px; }
+.node[aria-expanded]::before { background: var(--soft); clip-path: polygon(4.2px 2px, 8.2px 6px, 4.2px 10px, 3.2px 9px, 6.2px 6px, 3.2px 3px); transition: transform .12s; }
 .node[aria-expanded="true"]::before { transform: rotate(90deg); }
 .icon { flex: none; width: 20px; height: 16px; margin-right: 6px; font-family: var(--ui); }
 #tree header .icon { margin: 0; vertical-align: middle; }
-.naming { padding: 1px 4px 1px calc(20px + var(--deep) * 14px); }
+.naming { padding: 1px 4px 1px calc(18px + var(--deep) * 12px); }
 .naming input { width: 100%; height: 24px; padding: 0 6px; font: inherit; color: var(--ink); background: var(--lit); border: 1px solid var(--link); border-radius: 5px; outline: 0; }
 .naming input.wrong { border-color: var(--bad); }
 .menu { position: fixed; z-index: 20; min-width: 190px; padding: 5px; background: var(--lit); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
@@ -74,14 +77,16 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 #edge { flex: none; width: 6px; margin: 0 -3px; z-index: 6; cursor: col-resize; }
 #edge:hover { background: var(--lamp); }
 .noside :is(#tree, #edge) { display: none; }
-#finder { position: fixed; z-index: 30; top: 48px; left: 50%; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); padding: 6px; background: var(--lit); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 32px rgb(0 0 0 / .3); }
-#finder input { width: 100%; height: 34px; padding: 0 10px; font: inherit; font-size: 15px; color: var(--ink); background: none; border: 0; outline: 0; }
-#found { max-height: min(50vh, 420px); overflow: auto; border-top: 1px solid var(--line); padding-top: 6px; }
+#finder { position: fixed; z-index: 30; top: 52px; left: 50%; width: min(480px, calc(100vw - 32px)); transform: translateX(-50%); background: var(--float); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 16px 48px rgb(0 0 0 / .3), 0 0 0 100vmax var(--dim); }
+#finder input { width: 100%; height: 42px; padding: 0 16px; font: inherit; font-size: 15px; color: var(--ink); background: none; border: 0; outline: 0; }
+/* Ends in the middle of a row, which shows that there is more. */
+#found { max-height: min(50vh, 374px); overflow: auto; border-top: 1px solid var(--line); padding: 6px; }
 #found p { margin: 0; padding: 6px 10px; color: var(--soft); }
-.row { display: flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 6px; }
+.row { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: 6px; }
 .row.on { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .row span { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row small { flex: 1; margin-left: 12px; text-align: right; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row mark { background: none; color: var(--link); font-weight: 700; }
 #panes { flex: 1; min-width: 0; display: flex; min-height: 0; }
 .pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: var(--shade); transition: background-color .16s; }
 .pane.lit { background: var(--lit); }
@@ -118,10 +123,10 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 .md h1 { font-size: 2em; margin-top: .4em; } .md h2 { font-size: 1.5em; } .md h3 { font-size: 1.2em; } .md h4 { font-size: 1em; }
 .md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 1em; }
 .md ul, .md ol { padding-left: 1.6em; }
-.md li > input { vertical-align: -2px; margin: 0 6px 0 0; }
+.md li > input { vertical-align: 1px; margin: 0 8px 0 0; }
 .md .remote { margin-bottom: 12px; background: var(--code); }
 .pane:not(.lit) .md .remote { background: var(--bar); }
-.md li:has(> input) { list-style: none; margin-left: -1.4em; }
+.md li:has(> input) { list-style: none; margin-left: -1.6em; }
 .md a { color: var(--link); }
 .md code { font: .88em var(--mono); background: var(--code); padding: .15em .35em; border-radius: 4px; }
 .md pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow: auto; line-height: 1.5; tab-size: 4; }
@@ -130,6 +135,8 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 .md blockquote { padding-left: 16px; border-left: 3px solid var(--line); color: var(--soft); }
 .md table { border-collapse: collapse; display: block; overflow: auto; }
 .md th, .md td { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.md th { font-weight: 600; color: var(--soft); border-bottom-width: 2px; }
+.md :is(th, td):first-child { padding-left: 0; }
 .md :is(th, td):not([align]) { text-align: left; }
 .md img { max-width: 100%; border-radius: 6px; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
@@ -137,18 +144,24 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 .md .math.display { display: block; margin: 0 0 1em; overflow-x: auto; overflow-y: hidden; }
 .md .math .bad { font: .88em var(--mono); color: var(--bad); white-space: pre-wrap; }
 .md .none { color: var(--soft); }
+@media (max-width: 720px) {
+  .grip { min-width: 16px; }
+  #bar > button { padding: 0 7px; }
+  #bar .rule { margin: 0 2px; }
+  #tree { width: min(var(--side, 160px), 30vw); }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (prefers-contrast: more) { :root { --soft: var(--ink); --line: var(--soft); } }
 
 /* The window of lcat: the file is all there is, with an outline beside it. */
 .view #bar { gap: 10px; padding-right: 12px; }
 .view #bar h1 { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.view .facts { flex: 0 1 auto; min-width: 0; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view .facts { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view [hidden] { display: none !important; }
 #sheet { flex: 1; min-width: 0; background: var(--lit); }
 #sheet .cm-editor { height: 100%; font-size: var(--size); }
 #sheet .cm-scroller { line-height: 1.7; }
-#sheet .cm-content { padding: 16px 0 30vh; }
+#sheet .cm-content { padding: 16px 0 60vh; }
 #sheet .cm-line { padding: 0 32px 0 12px; }
 #sheet .cm-gutters { padding-left: 12px; }
 #sheet .md { padding: 24px 40px 30vh; font-size: calc(var(--size) + 2px); outline: 0; }
@@ -157,29 +170,30 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 #sheet .problem { margin: 0; padding: 40px; font-size: 15px; }
 #outline { flex: none; width: 220px; max-width: 32vw; overflow: auto; padding: 10px 8px 24px; }
 #outline button { display: block; width: 100%; height: 26px; padding: 0 8px 0 calc(10px + var(--deep, 0) * 14px); text-align: left; color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
-#outline .files { margin-bottom: 14px; }
+#outline .files:not(:last-child) { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 #outline .files button { display: flex; align-items: center; }
 #outline .files span:last-child { overflow: hidden; text-overflow: ellipsis; }
 #outline button[aria-current] { color: var(--ink); font-weight: 600; background: var(--lit); }
-#outline .mark[aria-current] { background: none; box-shadow: inset 3px 0 var(--lamp); border-radius: 0; }
+#outline .mark[aria-current] { position: relative; }
+#outline .mark[aria-current]::before { content: ""; position: absolute; left: 3px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--here); }
 @media (max-width: 700px) { #outline { display: none; } }
 
 /* One colour for each step of indentation; see indent.js. */
 .step-2 { --step: 2; } .step-3 { --step: 3; } .step-4 { --step: 4; } .step-5 { --step: 5; } .step-6 { --step: 6; } .step-7 { --step: 7; } .step-8 { --step: 8; }
 .ind-1 { --deep: 1; } .ind-2 { --deep: 2; } .ind-3 { --deep: 3; } .ind-4 { --deep: 4; } .ind-5 { --deep: 5; } .ind-6 { --deep: 6; } .ind-7 { --deep: 7; } .ind-8 { --deep: 8; } .ind-9 { --deep: 9; } .ind-10 { --deep: 10; } .ind-11 { --deep: 11; } .ind-12 { --deep: 12; }
 .ind { background-repeat: no-repeat; background-position: 6px 0; background-size: calc(var(--deep) * var(--step) * 1ch) 100%; background-image: linear-gradient(90deg,
-  color-mix(in srgb, var(--fn) 55%, transparent) calc(0 * var(--step) * 1ch) calc(0 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) 13%, transparent) calc(0 * var(--step) * 1ch + 1px) calc(1 * var(--step) * 1ch),
-  color-mix(in srgb, var(--str) 55%, transparent) calc(1 * var(--step) * 1ch) calc(1 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) 13%, transparent) calc(1 * var(--step) * 1ch + 1px) calc(2 * var(--step) * 1ch),
-  color-mix(in srgb, var(--num) 55%, transparent) calc(2 * var(--step) * 1ch) calc(2 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--num) 13%, transparent) calc(2 * var(--step) * 1ch + 1px) calc(3 * var(--step) * 1ch),
-  color-mix(in srgb, var(--kw) 55%, transparent) calc(3 * var(--step) * 1ch) calc(3 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--kw) 13%, transparent) calc(3 * var(--step) * 1ch + 1px) calc(4 * var(--step) * 1ch),
-  color-mix(in srgb, var(--type) 55%, transparent) calc(4 * var(--step) * 1ch) calc(4 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--type) 13%, transparent) calc(4 * var(--step) * 1ch + 1px) calc(5 * var(--step) * 1ch),
-  color-mix(in srgb, var(--fn) 55%, transparent) calc(5 * var(--step) * 1ch) calc(5 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) 13%, transparent) calc(5 * var(--step) * 1ch + 1px) calc(6 * var(--step) * 1ch),
-  color-mix(in srgb, var(--str) 55%, transparent) calc(6 * var(--step) * 1ch) calc(6 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) 13%, transparent) calc(6 * var(--step) * 1ch + 1px) calc(7 * var(--step) * 1ch),
-  color-mix(in srgb, var(--num) 55%, transparent) calc(7 * var(--step) * 1ch) calc(7 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--num) 13%, transparent) calc(7 * var(--step) * 1ch + 1px) calc(8 * var(--step) * 1ch),
-  color-mix(in srgb, var(--kw) 55%, transparent) calc(8 * var(--step) * 1ch) calc(8 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--kw) 13%, transparent) calc(8 * var(--step) * 1ch + 1px) calc(9 * var(--step) * 1ch),
-  color-mix(in srgb, var(--type) 55%, transparent) calc(9 * var(--step) * 1ch) calc(9 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--type) 13%, transparent) calc(9 * var(--step) * 1ch + 1px) calc(10 * var(--step) * 1ch),
-  color-mix(in srgb, var(--fn) 55%, transparent) calc(10 * var(--step) * 1ch) calc(10 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) 13%, transparent) calc(10 * var(--step) * 1ch + 1px) calc(11 * var(--step) * 1ch),
-  color-mix(in srgb, var(--str) 55%, transparent) calc(11 * var(--step) * 1ch) calc(11 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) 13%, transparent) calc(11 * var(--step) * 1ch + 1px) calc(12 * var(--step) * 1ch)); }
+  color-mix(in srgb, var(--fn) var(--edge), transparent) calc(0 * var(--step) * 1ch) calc(0 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) var(--fill), transparent) calc(0 * var(--step) * 1ch + 1px) calc(1 * var(--step) * 1ch),
+  color-mix(in srgb, var(--str) var(--edge), transparent) calc(1 * var(--step) * 1ch) calc(1 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) var(--fill), transparent) calc(1 * var(--step) * 1ch + 1px) calc(2 * var(--step) * 1ch),
+  color-mix(in srgb, var(--num) var(--edge), transparent) calc(2 * var(--step) * 1ch) calc(2 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--num) var(--fill), transparent) calc(2 * var(--step) * 1ch + 1px) calc(3 * var(--step) * 1ch),
+  color-mix(in srgb, var(--kw) var(--edge), transparent) calc(3 * var(--step) * 1ch) calc(3 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--kw) var(--fill), transparent) calc(3 * var(--step) * 1ch + 1px) calc(4 * var(--step) * 1ch),
+  color-mix(in srgb, var(--type) var(--edge), transparent) calc(4 * var(--step) * 1ch) calc(4 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--type) var(--fill), transparent) calc(4 * var(--step) * 1ch + 1px) calc(5 * var(--step) * 1ch),
+  color-mix(in srgb, var(--fn) var(--edge), transparent) calc(5 * var(--step) * 1ch) calc(5 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) var(--fill), transparent) calc(5 * var(--step) * 1ch + 1px) calc(6 * var(--step) * 1ch),
+  color-mix(in srgb, var(--str) var(--edge), transparent) calc(6 * var(--step) * 1ch) calc(6 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) var(--fill), transparent) calc(6 * var(--step) * 1ch + 1px) calc(7 * var(--step) * 1ch),
+  color-mix(in srgb, var(--num) var(--edge), transparent) calc(7 * var(--step) * 1ch) calc(7 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--num) var(--fill), transparent) calc(7 * var(--step) * 1ch + 1px) calc(8 * var(--step) * 1ch),
+  color-mix(in srgb, var(--kw) var(--edge), transparent) calc(8 * var(--step) * 1ch) calc(8 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--kw) var(--fill), transparent) calc(8 * var(--step) * 1ch + 1px) calc(9 * var(--step) * 1ch),
+  color-mix(in srgb, var(--type) var(--edge), transparent) calc(9 * var(--step) * 1ch) calc(9 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--type) var(--fill), transparent) calc(9 * var(--step) * 1ch + 1px) calc(10 * var(--step) * 1ch),
+  color-mix(in srgb, var(--fn) var(--edge), transparent) calc(10 * var(--step) * 1ch) calc(10 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) var(--fill), transparent) calc(10 * var(--step) * 1ch + 1px) calc(11 * var(--step) * 1ch),
+  color-mix(in srgb, var(--str) var(--edge), transparent) calc(11 * var(--step) * 1ch) calc(11 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) var(--fill), transparent) calc(11 * var(--step) * 1ch + 1px) calc(12 * var(--step) * 1ch)); }
 #sheet .ind { background-position-x: 12px; }
 /* In a wrapped line only the first row is indented. */
 .cm-lineWrapping .ind { background-size: calc(var(--deep) * var(--step) * 1ch) 1.6em; }

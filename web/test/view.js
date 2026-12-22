@@ -16,6 +16,7 @@
   is("colours code blocks", all(".md pre span").length > 5 && $(".md pre").textContent.includes("total += n"));
   is("scripts in the file do not run", [window.bad === undefined, !!$(".md script")], [true, false]);
   is("outline of headings", outline(), ["여행 계획", ">준비물", ">코드", ">>메모"]);
+  is("the first entry is marked at the start", $("#outline .mark[aria-current]")?.textContent, "여행 계획");
   all("#outline .mark")[1].click(); await wait(150); is("a click in the outline goes there", [$(".md").scrollTop > 0, $("#outline .mark[aria-current]").textContent], [true, "준비물"]);
   $(".md").scrollTop = 0; key("Space"); is("space scrolls", $(".md").scrollTop > 300);
   key("KeyM"); await wait(250); is("M shows the text", !!$(".cm-editor") && $(".cm-content").innerText.startsWith("# 여행 계획"));
@@ -43,6 +44,8 @@
   clearInterval(beat); is(`large files do not stop the window (${Math.round(stall)} ms)`, stall < 1500);
   is("goes round", await next(), "a.md");
   key("KeyM"); await wait(250); // the search left it as text
+  const many = all("#outline .files button").length; LE.opened([{ fid: 1, name: "a.md", dir: $("#bar h1").title.replace(/\/a\.md$/, ""), text: "# 여행 계획\n" }]); await wait(250);
+  is("a file given twice is listed once", all("#outline .files button").length, many); await real("/call/ready", { method: "POST", body: "{}" }).then(r => r.json()).then(l => LE.opened(l.filter(f => f.name === "a.md").slice(0, 1))); await wait(300);
   key("ArrowRight", { shiftKey: true }); await wait(100); is("Shift and an arrow stay in the file", $("#bar h1").textContent, "a.md");
   all("#outline .mark").at(-1).click(); await wait(100); LE.run("selectAll"); is("select all takes the file only", [String(getSelection()).includes("여행 계획"), String(getSelection()).includes("원문")], [true, false]);
   const wasFetch = window.fetch; window.fetch = async (u, o) => { await wait(300); return wasFetch(u, o); };

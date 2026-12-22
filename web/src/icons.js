@@ -13,15 +13,15 @@ function svg(...parts) {
 }
 const LINE = { fill: "none", stroke: "currentColor", "stroke-width": 1.3, "stroke-linejoin": "round", "stroke-linecap": "round" };
 const PAGE = ["path", { ...LINE, d: "M5.5 1.7h6l3.500 3.500v9.100h-9.500zM11.500 1.700v3.500h3.500" }];
-const SHUT = ["path", { fill: "#e0a820", d: "M1.500 3.500q0-1.200 1.200-1.200h4.300l1.800 1.900h8.500q1.200 0 1.200 1.200v7.300q0 1.200-1.200 1.200H2.700q-1.200 0-1.200-1.200z" }];
-const OPEN = [["path", { fill: "#b9871a", d: "M1.500 3.500q0-1.200 1.200-1.200h4.300l1.800 1.900h6.700q1.200 0 1.200 1.200v2H1.500z" }], ["path", { fill: "#eebb3a", d: "M4.200 6.800h14q1 0 .7.900l-1.700 5.300q-.3.900-1.200.9H2.300q-1 0-.7-.9l1.600-5.300q.2-.9 1-.9z" }]];
+const SHUT = ["path", { fill: "#7f95ae", d: "M1.500 3.500q0-1.200 1.200-1.200h4.300l1.800 1.900h8.500q1.200 0 1.200 1.200v7.300q0 1.200-1.200 1.200H2.700q-1.200 0-1.200-1.200z" }];
+const OPEN = [["path", { fill: "#637a93", d: "M1.500 3.500q0-1.200 1.200-1.200h4.300l1.800 1.900h6.700q1.200 0 1.200 1.200v2H1.500z" }], ["path", { fill: "#8ea5be", d: "M4.200 6.800h14q1 0 .7.900l-1.700 5.300q-.3.900-1.200.9H2.300q-1 0-.7-.9l1.600-5.300q.2-.9 1-.9z" }]];
 const PLUS = ["path", { ...LINE, "stroke-width": 1.6, d: "M10.200 7.200v4.600M7.900 9.500h4.600" }];
 const PICTURE = [["rect", { x: 2, y: 2, width: 16, height: 12, rx: 2, fill: "#3b8a5a" }], ["circle", { cx: 6.5, cy: 5.800, r: 1.400, fill: "#fff" }], ["path", { fill: "#fff", d: "M4 12l3.500-3.500 2 2 3-3.700 3.700 5.200z" }]];
 
 // ending: letters, colour, colour of the letters
 const KINDS = new Map();
 const kind = (names, letters, back, ink = "#fff") => { for (const n of names.split(" ")) KINDS.set(n, [letters, back, ink]); };
-kind("js mjs cjs jsx", "JS", "#f0d548", "#262626"); kind("ts tsx cts mts", "TS", "#3174c0"); kind("go mod sum", "GO", "#007d9c");
+kind("js mjs cjs jsx", "JS", "#bd9f45", "#1e1e1e"); kind("ts tsx cts mts", "TS", "#3174c0"); kind("go mod sum", "GO", "#007d9c");
 kind("py pyw pyi ipynb", "PY", "#3a6ea5"); kind("md markdown", "M↓", "#5c6675"); kind("json jsonc json5", "{ }", "#86690a");
 kind("html htm xml vue svelte plist", "<>", "#c9471d"); kind("css scss sass less", "#", "#7443b0"); kind("sh bash zsh fish command", ">_", "#4a7a35");
 kind("rs", "RS", "#a2512c"); kind("java jar", "JV", "#a9621a"); kind("c h", "C", "#546a8c"); kind("cpp cc cxx hpp hh", "C+", "#546a8c"); kind("cs", "C#", "#68378f");

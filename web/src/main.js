@@ -726,6 +726,32 @@ function score(want, { name, path, exact }) {
   for (const c of want) { const j = p.indexOf(c, i + 1); if (j < 0) return null; if (i >= 0) gaps += j - i - 1; i = j; }
   return 300 + gaps + p.length / 100;
 }
+// The places in the path that score() matched, to show why an entry is in the list.
+const nameAt = ({ name, path }) => plain(path).endsWith(plain(name)) ? plain(path).length - plain(name).length : 0; // languages start with the name
+function places(want, f) {
+  const p = plain(f.path), n = plain(f.name), start = nameAt(f);
+  if (!want || !p.startsWith(n, start)) return [];
+  let at = n.indexOf(want);
+  at = at >= 0 ? start + at : p.indexOf(want);
+  if (at >= 0) return Array.from({ length: want.length }, (_, i) => at + i);
+  const out = []; let i = -1;
+  for (const c of want) { i = p.indexOf(c, i + 1); if (i < 0) return []; for (let k = 0; k < c.length; k++) out.push(i + k); }
+  return out;
+}
+function showMatch(box, text, from, hits) { // text stands at from in the path
+  const t = text.normalize("NFC");
+  if (t.toLowerCase().length !== t.length) { box.textContent = text; return box; } // the places would not fit
+  let at = 0;
+  for (let i = 0; i < t.length; i++) {
+    if (!hits.includes(from + i)) continue;
+    let end = i + 1;
+    while (end < t.length && hits.includes(from + end)) end++;
+    box.append(t.slice(at, i), el("mark", "", t.slice(i, end)));
+    at = end; i = end - 1;
+  }
+  box.append(t.slice(at));
+  return box;
+}
 function closeFinder(back = true) {
   if (!finder) return;
   const box = finder;
@@ -758,7 +784,9 @@ function openFinder(kind, label, items) { // items: { name, path (searched), key
     list.replaceChildren(...found.map((f, i) => {
       const row = el("div", "row"); row.id = "found" + i; row.setAttribute("role", "option");
       if (f.icon) row.append(f.icon());
-      row.append(el("span", "", f.name), el("small", "", f.note || ""));
+      const hits = places(want, f), note = f.note || "";
+      row.append(showMatch(el("span"), f.name, nameAt(f), hits),
+        showMatch(el("small"), note, 0, plain(f.path).startsWith(plain(note) + "/") ? hits : []));
       row.addEventListener("mousedown", e => { e.preventDefault(); pick(i); });
       return row;
     }));

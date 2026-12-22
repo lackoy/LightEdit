@@ -3,13 +3,13 @@
 set -e
 cd "$(dirname "$0")"
 (cd web && { [ -d node_modules ] || npm ci --ignore-scripts; } && npm run -s build)
-go vet -tags dev .
-go test -race -count=1 -tags dev .
 t=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$t"' EXIT
-go build -tags dev -o "$t/dev" . &
-swiftc -o "$t/browser" web/test/browser.swift &
-wait
+go vet -tags dev . & jobs="$!"
+go test -race -count=1 -tags dev . & jobs="$jobs $!"
+go build -tags dev -o "$t/dev" . & jobs="$jobs $!"
+swiftc -o "$t/browser" web/test/browser.swift & jobs="$jobs $!"
+for j in $jobs; do wait "$j"; done # one at a time, so that a failure stops the script
 mkdir -p "$t/shown/aa" "$t/out"
 for i in $(seq -w 1 120); do echo "$i" > "$t/shown/f$i.md"; done
 echo 1 > "$t/shown/x.constructor"; echo 1 > "$t/shown/y.__proto__"; echo 1 > "$t/shown/aa/in.md"
