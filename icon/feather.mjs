@@ -2,7 +2,7 @@
 // A feather built the way one grows: barbs leave the shaft, lean toward the tip,
 // hold on to their neighbours, and come apart only near the edge.
 import { writeFileSync } from "fs";
-const LOOK = { tile: "#1e1e1e", a: [236, 233, 226], dark: [176, 171, 162], shaft: ["#cfc6b4", "#f6f1e6"], down: "#d9d5cc" };
+const LOOK = { tile: "#fafafa", a: [48, 49, 53], dark: [22, 22, 25], shaft: ["#17171a", "#6d6a66"], down: "#55555a" };
 const MOVE = "-32 -32";
 let seed = 11;
 const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
