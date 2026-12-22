@@ -321,7 +321,7 @@ function makeDivider() {
   const set = r => { ratio = Math.min(0.8, Math.max(0.2, r)); panes[0].root.style.flexGrow = ratio / (1 - ratio); d.setAttribute("aria-valuenow", Math.round(ratio * 100)); };
   set(ratio);
   d.addEventListener("pointerdown", e => { d.setPointerCapture(e.pointerId); d.classList.add("drag"); e.preventDefault(); });
-  d.addEventListener("pointermove", e => { if (d.classList.contains("drag")) set(e.clientX / innerWidth); });
+  d.addEventListener("pointermove", e => { if (d.classList.contains("drag")) { const r = $("panes").getBoundingClientRect(); set((e.clientX - r.left) / r.width); }; });
   for (const ev of ["pointerup", "pointercancel"]) d.addEventListener(ev, () => d.classList.remove("drag"));
   d.addEventListener("dblclick", () => set(0.5));
   d.addEventListener("keydown", e => { if (e.key === "ArrowLeft") set(ratio - 0.05); if (e.key === "ArrowRight") set(ratio + 0.05); });
@@ -434,6 +434,7 @@ function renderTabs() {
     tab.firstChild.textContent = d.name;
     tab.lastChild.setAttribute("aria-label", `${d.name} 닫기${dirty ? " (저장 안 됨)" : ""}`);
   });
+  markTree();
 }
 function renderStatus() {
   const d = current(), v = editPane().view, s = v.state, head = s.selection.main.head, line = s.doc.lineAt(head);
@@ -466,6 +467,7 @@ const ask = (title, detail, buttons) => call("confirm", { title, detail, buttons
 function opened(list) {
   let last;
   for (const f of list || []) {
+    if (f.top) { setTop(f.top, true); continue; }
     if (f.err) { ask("파일을 열지 못했습니다", f.err, ["확인"]); continue; }
     const have = f.fid && docs.find(d => d.fid && d.dir === f.dir && d.name === f.name);
     if (have) { if (have.fid !== f.fid) call("close", { fid: f.fid }); last = have; continue; }
@@ -481,6 +483,7 @@ function opened(list) {
   }
   if (!last) return;
   openInPane(last);
+  follow(last);
   const blank = docs.find(d => !d.fid && d !== last && !d.views.length && !text(d).length && !isDirty(d));
   if (blank) { docs.splice(docs.indexOf(blank), 1); untitled = 0; renderTabs(); }
 }
@@ -517,6 +520,7 @@ async function save(d, as) {
     if (renamed && forName(r.name) !== d.lang) setLang(d, forName(r.name));
   }
   notice(`${d.name} 저장됨`);
+  follow(d);
   queueDraft(d);
   render();
   return true;
@@ -550,6 +554,93 @@ const quit = () => guarded(async () => {
   call("quit");
 });
 
+// ---------- folders ----------
+let top = null, drawing = 0; // { id, name, path, picked }
+const unfolded = new Set(); // paths
+const sideOn = () => !document.body.classList.contains("noside");
+const pathOf = d => d.fid ? d.dir.replace(/\/$/, "") + "/" + d.name : null;
+
+function setTop(folder, picked) {
+  top = { ...folder, picked };
+  unfolded.clear();
+  drawTree();
+}
+// Shows the file in the tree. Without a folder that the user picked, the tree moves to the folder of the file.
+async function follow(d) {
+  if (!d.fid) return;
+  const base = top && (top.path === "/" ? "/" : top.path + "/");
+  if (top && (d.dir + "/").startsWith(base)) {
+    let at = top.path;
+    for (const part of d.dir.slice(base.length).split("/").filter(Boolean)) unfolded.add(at = at.replace(/\/$/, "") + "/" + part);
+    drawTree();
+  } else if (!top?.picked) {
+    const folder = await call("folder", { fid: d.fid });
+    if (folder.id) setTop(folder, false);
+  }
+}
+async function branch(id, path, deep) {
+  const r = await call("list", { id }), ul = el("ul");
+  if (r.err) ul.append(el("p", "", r.err));
+  for (const e of r.entries || []) {
+    const li = el("li"), b = el("button", "node");
+    b.append(el("span", "", e.name));
+    b.title = e.name; b.path = path.replace(/\/$/, "") + "/" + e.name; b.style.setProperty("--deep", deep);
+    li.append(b);
+    if (e.dir) {
+      const open = unfolded.has(b.path);
+      b.setAttribute("aria-expanded", String(open));
+      b.addEventListener("click", () => { if (!unfolded.delete(b.path)) unfolded.add(b.path); drawTree(); });
+      if (open) li.append(await branch(e.id, b.path, deep + 1));
+    } else b.addEventListener("click", () => guarded(async () => opened(await call("openNode", { id: e.id }))));
+    ul.append(li);
+  }
+  if (r.more) ul.append(el("p", "", `항목 ${r.more}개는 표시하지 않음`));
+  return ul;
+}
+async function drawTree() {
+  const box = $("tree"), run = ++drawing;
+  if (!sideOn()) return;
+  if (!top) { box.replaceChildren(el("p", "", "파일이나 폴더를 열면 여기에 폴더 구조가 보입니다.")); return; }
+  const list = await branch(top.id, top.path, 0);
+  if (run !== drawing) return; // a newer one is on its way
+  const name = el("h2", "", top.name), focus = box.contains(document.activeElement) && document.activeElement.path, y = box.scrollTop;
+  name.title = top.path;
+  box.replaceChildren(name, list);
+  box.scrollTop = y;
+  if (focus) [...box.querySelectorAll(".node")].find(b => b.path === focus)?.focus();
+  markTree();
+}
+function markTree() {
+  const path = pathOf(current());
+  for (const b of $("tree").querySelectorAll(".node")) {
+    const on = b.path === path;
+    if (on && !b.classList.contains("on")) b.scrollIntoView({ block: "nearest" });
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  }
+}
+function showSide(on) {
+  document.body.classList.toggle("noside", !on);
+  $("side").setAttribute("aria-pressed", String(on));
+  try { localStorage.setItem("side", on ? "1" : "0"); } catch {}
+  drawTree();
+  panes.forEach(p => p.view?.requestMeasure());
+}
+$("tree").addEventListener("keydown", e => {
+  const all = [...$("tree").querySelectorAll(".node")], b = e.target.closest(".node"), fold = b?.getAttribute("aria-expanded");
+  if (!b) return;
+  if (e.key === "ArrowDown") all[all.indexOf(b) + 1]?.focus();
+  else if (e.key === "ArrowUp") all[all.indexOf(b) - 1]?.focus();
+  else if (e.key === "ArrowRight" && fold === "false" || e.key === "ArrowLeft" && fold === "true") b.click();
+  else if (e.key === "ArrowLeft") b.closest("ul").parentElement.querySelector(".node")?.focus();
+  else return;
+  e.preventDefault();
+});
+const sideWidth = px => { const w = Math.min(480, Math.max(120, px)); document.documentElement.style.setProperty("--side", w + "px"); try { localStorage.setItem("sideWidth", w); } catch {} };
+$("edge").addEventListener("pointerdown", e => { e.target.setPointerCapture(e.pointerId); e.preventDefault(); });
+$("edge").addEventListener("pointermove", e => { if (e.target.hasPointerCapture(e.pointerId)) sideWidth(e.clientX); });
+addEventListener("focus", () => drawTree()); // files may have come or gone meanwhile
+
 let size = 14;
 try { size = Number(localStorage.getItem("size")) || 14; } catch {}
 function zoom(to) {
@@ -571,6 +662,7 @@ const commands = {
   find: () => openSearchPanel(editPane().view),
   preview: () => setSecond("preview"),
   split: () => setSecond("edit"),
+  side: () => showSide(!sideOn()),
   other: () => { if (panes[1]) { activate(active === panes[0] ? panes[1] : panes[0]); (active.view || active.md).focus(); } },
   next: () => openInPane(docs[(docs.indexOf(current()) + 1) % docs.length]),
   prev: () => openInPane(docs[(docs.indexOf(current()) + docs.length - 1) % docs.length]),
@@ -581,7 +673,7 @@ window.LE = { run: name => commands[name]?.(), opened };
 $("bar").addEventListener("mousedown", e => {
   if (e.button === 0 && !e.target.closest("button, .tab")) { e.preventDefault(); call("grab"); }
 });
-for (const id of ["new", "open", "save", "preview", "split"]) $(id).addEventListener("click", commands[id]);
+for (const id of ["new", "open", "save", "preview", "split", "side"]) $(id).addEventListener("click", commands[id]);
 $("problems").addEventListener("click", () => { const v = editPane().view; v.focus(); nextDiagnostic(v); });
 for (const l of LANGS) { const o = el("option", "", l.name); o.value = l.id; $("lang").append(o); }
 call("theme", {}).then(r => { $("theme").value = r.mode || ""; });
@@ -597,4 +689,5 @@ panes.push(makePane());
 active = panes[0];
 $("panes").append(panes[0].root);
 openInPane(addDoc({}));
+try { const w = Number(localStorage.getItem("sideWidth")); if (w) sideWidth(w); showSide(localStorage.getItem("side") !== "0"); } catch { showSide(true); }
 call("ready").then(list => { opened(list); call("restored"); });

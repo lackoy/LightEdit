@@ -52,6 +52,10 @@ type core struct {
 	last   int
 
 	restored []params // see restore
+
+	ids   map[string]int // side bar entries, see node
+	paths map[int]string
+	top   string // the folder the user opened
 }
 
 var app = &core{files: map[int]*file{}, drafts: map[int]params{}}
@@ -67,6 +71,7 @@ type opened struct {
 	Mixed bool    `json:"mixed,omitempty"` // several kinds of line ending
 	Draft *string `json:"draft,omitempty"`
 	Lang  string  `json:"lang,omitempty"`
+	Top   *node   `json:"top,omitempty"` // a folder was opened, not a file
 }
 
 type result struct {
@@ -80,6 +85,7 @@ type result struct {
 
 type params struct {
 	Fid   int    `json:"fid"`
+	ID    int    `json:"id"`
 	Text  string `json:"text"`
 	Lang  string `json:"lang"`
 	Force bool   `json:"force"`
@@ -172,6 +178,9 @@ func (c *core) restore() []opened {
 		}
 		out = append(out, o)
 	}
+	if c.top != "" {
+		out = append(out, c.load(c.top))
+	}
 	return out
 }
 
@@ -218,6 +227,10 @@ func (c *core) load(path string) opened {
 	st, err := os.Stat(path)
 	if err != nil {
 		return opened{Err: explain(path, err)}
+	}
+	if st.IsDir() {
+		c.top = path
+		return opened{Top: c.topFolder(path)}
 	}
 	if !st.Mode().IsRegular() {
 		return opened{Err: name + ": 일반 파일만 열 수 있습니다."}
@@ -407,6 +420,17 @@ func (c *core) call(method string, body []byte) any {
 		}
 		c.mu.Unlock()
 		return result{}
+	case "folder": // the one an open file is in
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if f := c.files[p.Fid]; f != nil {
+			return c.topFolder(filepath.Dir(f.path))
+		}
+		return node{}
+	case "list":
+		return c.list(p.ID)
+	case "openNode":
+		return []opened{c.openNode(p.ID)}
 	case "restored":
 		c.mu.Lock()
 		c.restored = nil

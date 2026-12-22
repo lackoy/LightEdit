@@ -43,11 +43,26 @@ button:hover, select:hover { background: color-mix(in srgb, var(--ink) 9%, trans
 .grip { flex: 1; align-self: stretch; min-width: 48px; } /* always leaves room to grab the window */
 #bar > button { flex: none; }
 button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
+#side[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
 
 .rule { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--line); }
 #save.idle { opacity: .55; }
 
-#panes { flex: 1; display: flex; min-height: 0; }
+#work { flex: 1; display: flex; min-height: 0; }
+#tree { flex: none; width: var(--side, 190px); max-width: 45vw; overflow: auto; padding: 6px 6px 24px; }
+#tree h2 { margin: 0; padding: 4px 8px 6px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tree p { margin: 0; padding: 4px 8px; color: var(--soft); }
+#tree ul { list-style: none; margin: 0; padding: 0; }
+.node { display: flex; align-items: center; width: 100%; height: 26px; padding: 0 8px 0 calc(8px + var(--deep) * 14px); text-align: left; }
+.node span { overflow: hidden; text-overflow: ellipsis; }
+.node::before { content: ""; flex: none; width: 14px; }
+.node[aria-expanded]::before { content: "›"; content: "›" / ""; color: var(--soft); transition: transform .12s; transform-origin: 3px 55%; }
+.node[aria-expanded="true"]::before { transform: rotate(90deg); }
+.node.on { background: var(--lit); font-weight: 600; }
+#edge { flex: none; width: 6px; margin: 0 -3px; z-index: 6; cursor: col-resize; }
+#edge:hover { background: var(--lamp); }
+.noside :is(#tree, #edge) { display: none; }
+#panes { flex: 1; min-width: 0; display: flex; min-height: 0; }
 .pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: var(--shade); transition: background-color .16s; }
 .pane.lit { background: var(--lit); }
 .pane .title { display: none; flex: none; padding: 6px 24px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

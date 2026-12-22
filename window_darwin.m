@@ -118,6 +118,7 @@ static NSString *theme(NSString *set) {
   } else if ([m isEqual:@"openDialog"]) {
     NSOpenPanel *panel = [NSOpenPanel openPanel];
     panel.allowsMultipleSelection = YES;
+    panel.canChooseDirectories = YES; // a folder goes to the side bar
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
       NSArray *paths = r == NSModalResponseOK ? [panel.URLs valueForKey:@"path"] : @[];
       reply(take(goOpen((char *)json(paths).UTF8String)), nil);
@@ -240,6 +241,7 @@ static NSString *theme(NSString *set) {
   [m addItem:NSMenuItem.separatorItem];
   [self add:@"찾기와 바꾸기" run:@"find" key:@"f" mods:cmd to:m];
   m = [self menu:@"보기" in:bar];
+  [self add:@"폴더 보기" run:@"side" key:@"b" mods:cmd to:m];
   [self add:@"Markdown 미리보기" run:@"preview" key:@"p" mods:shift to:m];
   [self add:@"화면 나누기" run:@"split" key:@"\\" mods:cmd to:m];
   [self add:@"다른 쪽 화면으로" run:@"other" key:@"`" mods:ctrl to:m];
@@ -258,10 +260,10 @@ static NSString *theme(NSString *set) {
   WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
   [cfg setURLSchemeHandler:self forURLScheme:@"lightedit"];
   [cfg.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"le"];
-  // Always opens at this size: about 130 columns of code in one pane, and with a
-  // split about 65 columns or 35 Korean letters a line in the preview, 33 lines high.
+  // Always opens tall: as many lines as the screen can hold, next to the side bar
+  // and about 60 columns of code.
   NSSize room = NSScreen.mainScreen.visibleFrame.size;
-  NSRect r = NSMakeRect(0, 0, MIN(1200, room.width * 0.95), MIN(820, room.height * 0.95));
+  NSRect r = NSMakeRect(0, 0, MIN(760, room.width * 0.95), MIN(1200, room.height));
   Page *page = [[Page alloc] initWithFrame:r configuration:cfg];
   page.app = self;
   page.navigationDelegate = self;

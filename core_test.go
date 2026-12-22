@@ -284,3 +284,34 @@ func TestRestoreTwiceAndNewFiles(t *testing.T) {
 		t.Fatal("old draft came back")
 	}
 }
+
+func TestFolderList(t *testing.T) {
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	os.MkdirAll(filepath.Join(dir, "src", "deep"), 0o755)
+	os.Mkdir(filepath.Join(dir, ".git"), 0o755)
+	put(t, filepath.Join(dir, "b.md"), "b")
+	put(t, filepath.Join(dir, "A.md"), "a")
+	os.Symlink("nowhere", filepath.Join(dir, "broken"))
+	o := c.open(dir)
+	if o.Top == nil || o.Top.Path != dir {
+		t.Fatalf("%+v", o)
+	}
+	l := c.list(o.Top.ID)
+	names := ""
+	for _, e := range l.Entries {
+		names += e.Name + " "
+	}
+	if names != "src A.md b.md " || !l.Entries[0].Dir {
+		t.Fatal(names)
+	}
+	if f := c.openNode(l.Entries[1].ID); f.Text != "a" {
+		t.Fatalf("%+v", f)
+	}
+	if c.list(999).Err == "" || c.openNode(999).Err == "" {
+		t.Fatal("unknown number accepted")
+	}
+	if r := c.restore(); r[len(r)-1].Top == nil {
+		t.Fatal("folder lost after a page crash")
+	}
+}
