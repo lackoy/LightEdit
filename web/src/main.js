@@ -80,7 +80,7 @@ const theme = EditorView.theme({
   ".cm-lint-marker": { width: "8px", height: "8px" },
   ".cm-lint-marker-error": { content: "normal", backgroundColor: "var(--bad)", borderRadius: "50%" },
   ".cm-tooltip": { backgroundColor: "var(--lit)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: "8px", overflow: "hidden", boxShadow: "0 6px 20px rgb(10 20 50 / .18)" },
-  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--ui)", minWidth: "240px", maxWidth: "min(340px, 95vw)", maxHeight: "min(440px, 60vh)", padding: "4px" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--ui)", minWidth: "min(290px, 95vw)", maxWidth: "min(340px, 95vw)", maxHeight: "min(440px, 60vh)", padding: "4px" },
   ".cm-tooltip-autocomplete > ul > li": { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "16px", padding: "4px 8px !important", lineHeight: "1.4", borderRadius: "5px" },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "color-mix(in srgb, var(--lamp) 28%, var(--lit)) !important", color: "var(--ink) !important" },
   ".cm-completionLabel": { overflow: "hidden", textOverflow: "ellipsis" },
