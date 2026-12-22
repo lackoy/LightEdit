@@ -13,7 +13,7 @@
   const text = () => all(".pane.lit .cm-line").map(l => l.innerText.replace(/\n/g, "")).join("\n");
   const key = (k, o = {}) => act().dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, keyCode: { Tab: 9, Enter: 13, ArrowDown: 40 }[k] || 0, bubbles: true, cancelable: true, ...o }));
   const type = async t => { for (const c of t) { document.execCommand("insertText", false, c); await wait(8); } await wait(120); };
-  const dock = async () => { if (document.body.classList.contains("noside")) { LE.run("side"); await wait(250); } }; // typing hid the side bar
+  const dock = async () => { if (document.body.classList.contains("noside")) { LE.run("side"); await wait(250); } };
   const click = async (name, detail = 1) => { await dock(); node(name).dispatchEvent(new MouseEvent("click", { detail, bubbles: true })); if (node(name).hasAttribute("aria-expanded")) await wait(250); else await until(() => tab().startsWith(name)); };
   const menu = async name => { await dock(); node(name).dispatchEvent(new MouseEvent("contextmenu", { clientX: 60, clientY: 200, bubbles: true, cancelable: true })); };
   const pick = async label => { all("#menu button").find(b => b.innerText.startsWith(label)).click(); await wait(250); };
@@ -85,18 +85,10 @@
   await fresh("$\\def\\a#1{#1#1}\\a{x}$ $\\label{notice}x$"); LE.run("preview"); await wait(400);
   is("math: macros stay as text, no ids", [all(".md .bad").length, all(".md math").length, all(".md .math [id]").length], [1, 1, 0]);
 
-  // Side bar while editing
-  const hidden = () => getComputedStyle(tree).visibility === "hidden";
-  const mouse = async (x, y, o = {}) => { document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, movementX: 1, bubbles: true, ...o })); await wait(450); };
-  await click("f003.md"); is("the side bar shows", hidden(), false);
-  editor(); await type("a"); await wait(150); is("typing hides the side bar", [hidden(), $("#panes").getBoundingClientRect().left], [true, 0]);
-  is("the choice to show it stays", localStorage.getItem("side"), "1");
-  await mouse(3, 300, { buttons: 1 }); is("selecting text up to the edge does not open it", hidden());
-  await mouse(3, 300); is("the mouse at the edge shows it over the text", [hidden(), $("#panes").getBoundingClientRect().left], [false, 0]);
-  await mouse(100, 300); is("it stays under the mouse", hidden(), false);
-  node("f004.md").click(); await until(() => tab() === "f004.md"); is("a file opens from it", tab(), "f004.md");
-  await mouse(500, 300); is("it goes when the mouse leaves", [hidden(), act().classList.contains("cm-content")], [true, true]);
-  await mouse(3, 300); editor(); await type("b"); await wait(150); is("typing hides it at once", hidden());
+  // Side bar
+  const hidden = () => !tree.offsetWidth;
+  await click("f003.md"); editor(); await type("a"); is("the side bar stays while typing", [hidden(), $("#panes").getBoundingClientRect().left], [false, tree.offsetWidth]);
+  await click("f004.md");
 
   // Finder
   const rows = () => all("#found .row span:not(.icon)").map(r => r.textContent);
@@ -109,14 +101,6 @@
   key("Escape"); is("Escape closes it", [!!$("#finder"), act().classList.contains("cm-content")], [false, true]);
   LE.run("findLang"); await wait(60); await ask("py"); key("Enter"); await wait(60); is("picks a language", $("#lang").value, "python");
   key("1", { code: "Digit1", metaKey: true }); await wait(60); is("⌘1 goes to the first tab", all(".tab")[0].classList.contains("on"));
-
-  const far = () => Number(tree.style.getPropertyValue("--out")), at = x => $("#panes").dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: 300, movementX: 1, bubbles: true }));
-  await click("f003.md"); editor(); await type("m"); await wait(200);
-  at(60); const seen = [far()]; for (const x of [32, 24, 16, 24]) { at(x); seen.push(far()); } is("it follows the mouse near the edge", seen, [0, .25, .5, .75, .5]);
-  at(32); await wait(500); is("a mouse that rests far from the edge closes it", [far(), hidden()], [0, true]);
-  at(16); await wait(500); is("a mouse that rests close to the edge opens it", [far(), hidden()], [1, false]);
-  const wide = tree.offsetWidth; at(wide + 40); const half = far(); at(wide - 20); is("it follows the mouse away and back", [half, far()], [.5, 1]);
-  at(wide + 80); await wait(250); is("it closes when the mouse is away", [far(), hidden()], [0, true]);
 
   // While an answer is slow
   const real = window.fetch, slow = {}, fake = {};
@@ -132,8 +116,8 @@
   await click("f070.md"); key("Backspace", { metaKey: true }); await wait(80); LE.run("findFile"); await wait(80); await ask("f070.md");
   await until(() => !all(".tab").some(t => t.firstChild.textContent === "f070.md")); key("Enter"); await wait(100);
   is("a file that is gone does not open without a tab", all(".tab.on").length, 1);
-  await dock(); slow.rename = 500; node("f080.md").focus(); key("F2"); await wait(50); act().value = "f081.md"; key("Enter"); await wait(50); editor(); await type("c"); await wait(600);
-  await mouse(3, 300); is("a refused name does not block the side bar", hidden(), false); slow.rename = 0; await mouse(500, 300);
+  await dock(); slow.rename = 500; node("f080.md").focus(); key("F2"); await wait(50); act().value = "f081.md"; key("Enter"); await wait(50); LE.run("side"); editor(); await wait(600);
+  await dock(); is("a refused name does not block the side bar", all(".naming").length, 0); slow.rename = 0;
 
   // Finder results
   fake.files = { entries: [], err: "없음" }; LE.run("findFile"); await wait(150); is("an error is shown", $("#notice").innerText.includes("찾지 못했습니다: 없음")); key("Escape"); delete fake.files;
@@ -145,14 +129,7 @@
   await click("inlink.md"); LE.run("findFile"); await wait(200); await ask("in.md"); is("a file opened through a link is listed once", all("#found .row").filter(r => r.innerText.includes("in.md")).length <= 1 && all("#found .row").filter(r => r.innerText.includes("aa")).length === 0);
   LE.opened([]); LE.run("new"); await wait(60); is("opening a file closes the finder", !!$("#finder"), false);
 
-  // Mouse at the edge
-  await type("e"); const move = (x, y) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, movementX: 1, bubbles: true }));
-  move(3, 300); document.documentElement.dispatchEvent(new MouseEvent("mouseleave", { clientX: -2 })); await wait(350); is("passing over the edge does not open the side bar", hidden());
-  move(3, 300); document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); await wait(350); is("a click at the edge does not open it", hidden());
-  await mouse(3, 300); is("open", hidden(), false); $('#tree header button[title="새 파일"]').click(); move(500, 300); await wait(600);
-  is("a name can be typed after the mouse left", [hidden(), act().closest(".naming") !== null], [false, true]); key("Escape"); await wait(250);
-
   await click("f001.md"); LE.run("side"); await wait(50); is("hiding the side bar moves the keys to the text", act().classList.contains("cm-content"));
-  await dock(); LE.run("side"); await wait(250); is("⌘B hides the side bar", [hidden(), localStorage.getItem("side")], [true, "0"]);
+  await dock(); LE.run("side"); await wait(250); is("⌘B hides the side bar", hidden()); LE.run("side"); await wait(200); is("and shows it again", hidden(), false);
   post({ end: failed });
 })();

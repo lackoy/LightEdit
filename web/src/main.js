@@ -159,7 +159,6 @@ function extensions(d) {
         if (!tr.docChanged || tr.annotation(synced)) continue;
         for (const v of d.views) if (v !== from) v.dispatch({ changes: tr.changes, annotations: synced.of(true) });
       }
-      if (u.transactions.some(t => t.isUserEvent("input") || t.isUserEvent("delete"))) tuck();
       if (u.docChanged) { chosen = false; renderTabs(); schedulePreview(); queueDraft(d); }
       if (u.focusChanged && from.hasFocus) { const p = panes.find(p => p.view === from); if (p) activate(p); }
       renderStatus();
@@ -527,7 +526,7 @@ async function drawTree() {
 }
 async function redraw() {
   const box = $("tree"), run = ++drawing;
-  if (!sideOn() && !peeking() || naming) return;
+  if (!sideOn() || naming) return;
   if (!top) { box.replaceChildren(el("p", "", "파일이나 폴더를 열면 여기에 폴더 구조가 보입니다.")); return; }
   const list = await branch(top.id, top.path, 0);
   if (run !== drawing || naming) return; // a newer one is on its way
@@ -572,7 +571,7 @@ function typeName(put, value, label, done, back, after) { // done(name) returns 
     working = true;
     const err = await done(name).catch(e => e.message);
     working = false;
-    if (err) { notice(err); input.classList.add("wrong"); input.focus(); if (!sideOn() && !peeking() || document.activeElement !== input) end(); } else end(after?.(name));
+    if (err) { notice(err); input.classList.add("wrong"); input.focus(); if (document.activeElement !== input) end(); } else end(after?.(name));
   });
   input.addEventListener("blur", () => { if (!working) end(); });
 }
@@ -683,53 +682,13 @@ function markTree() {
     if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
   }
 }
-function showSide(on, keep = true) {
-  slide(0);
+function showSide(on) {
   if (!on && $("tree").contains(document.activeElement)) editPane().view.focus();
   document.body.classList.toggle("noside", !on);
   $("side").setAttribute("aria-pressed", String(on));
-  if (keep) try { localStorage.setItem("side", on ? "1" : "0"); } catch {}
   drawTree();
   panes.forEach(p => p.view?.requestMeasure());
 }
-// Typing hides the side bar. While it is hidden, it slides over the text as far as the
-// mouse nears the left edge of the window. Once out, it stays under the mouse and slides
-// back as the mouse moves away from it. A mouse that rests halfway opens or closes it.
-const NEAR = 40, EDGE = 8, AWAY = 80; // px: starts to open, fully open, fully closed again
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const peeking = () => document.body.classList.contains("peek");
-const inUse = () => naming || adding || !!$("menu"); // the side bar must stay as it is
-const tuck = () => { if (sideOn()) showSide(false, false); else slide(0); };
-let out = 0, held = false, heldAt = 0, restTimer; // how far out, from 0 to 1; held: it was fully out
-function slide(to) {
-  clearTimeout(restTimer);
-  to = Math.max(0, Math.min(1, calm.matches && to < 1 && !held ? 0 : to));
-  const was = out > 0;
-  if (to === 1 && !held) { held = true; heldAt = performance.now(); }
-  if (!to) held = false;
-  if (to === out) return;
-  out = to;
-  if (!to && $("tree").contains(document.activeElement)) editPane().view.focus();
-  document.body.classList.toggle("peek", to > 0);
-  document.body.classList.toggle("held", held);
-  $("tree").style.setProperty("--out", to);
-  if (to && !was) drawTree();
-}
-const rest = (to, wait) => { clearTimeout(restTimer); restTimer = setTimeout(() => { if (to || !inUse()) slide(to); }, wait); };
-const passing = () => !held || performance.now() - heldAt < 100; // the mouse only touched the edge
-addEventListener("pointerdown", () => { if (out && passing()) slide(0); }, true);
-addEventListener("pointermove", e => {
-  if (sideOn() || !e.movementX && !e.movementY || inUse() || !out && e.clientX >= NEAR) return;
-  if (e.buttons) { if (!held) slide(0); return; } // selecting text
-  const box = $("work").getBoundingClientRect(), x = e.clientX, wide = $("tree").offsetWidth;
-  if (e.clientY < box.top || e.clientY > box.bottom) { if (held) rest(0, 300); else slide(0); return; }
-  slide(held ? 1 - (x - wide) / AWAY : (NEAR - x) / (NEAR - EDGE));
-  if (out && out < 1) rest(!held && out >= 0.5 ? 1 : 0, 250);
-});
-document.documentElement.addEventListener("mouseleave", () => {
-  if (!out || inUse()) return;
-  if (passing()) slide(0); else rest(0, 700); // it is easy to slip over the left edge
-});
 $("tree").addEventListener("keydown", e => {
   const all = [...$("tree").querySelectorAll(".node")], b = e.target.closest(".node"), fold = b?.getAttribute("aria-expanded");
   if (!b) return;
@@ -777,7 +736,7 @@ function openFinder(kind, label, items) { // items: { name, path (searched), key
   const again = finder?.kind === kind;
   closeFinder();
   if (again) return;
-  closeMenu(); slide(0);
+  closeMenu();
   const box = el("div"), input = el("input"), list = el("div");
   let found = [], at = 0, moved = false, filled = null;
   box.id = "finder"; box.kind = kind; list.id = "found";
@@ -923,5 +882,6 @@ panes.push(makePane());
 active = panes[0];
 $("panes").append(panes[0].root);
 openInPane(addDoc({}));
-try { const w = Number(localStorage.getItem("sideWidth")); if (w) sideWidth(w); showSide(localStorage.getItem("side") !== "0"); } catch { showSide(true); }
+try { const w = Number(localStorage.getItem("sideWidth")); if (w) sideWidth(w); } catch {}
+showSide(true); // every window starts with it
 call("ready").then(list => { opened(list); call("restored"); });

@@ -48,7 +48,7 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 .rule { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--line); }
 #save.idle { opacity: .55; }
 
-#work { position: relative; overflow: hidden; flex: 1; display: flex; min-height: 0; }
+#work { flex: 1; display: flex; min-height: 0; }
 #tree { flex: none; width: var(--side, 190px); max-width: 45vw; overflow: auto; padding: 6px 6px 24px; }
 #tree header { display: flex; align-items: center; margin-bottom: 2px; }
 #tree header button { flex: none; width: 28px; height: 26px; padding: 0; color: var(--soft); }
@@ -73,10 +73,7 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 .node.on { background: var(--lit); font-weight: 600; }
 #edge { flex: none; width: 6px; margin: 0 -3px; z-index: 6; cursor: col-resize; }
 #edge:hover { background: var(--lamp); }
-.noside #edge { display: none; }
-.noside #tree { position: absolute; z-index: 15; inset: 0 auto 0 0; background: var(--bar); border-right: 1px solid var(--line); visibility: hidden; pointer-events: none; transform: translateX(calc((var(--out, 0) - 1) * 100%)); transition: transform .18s ease-out, visibility 0s .18s; }
-.peek #tree { visibility: visible; box-shadow: 6px 0 20px rgb(0 0 0 / .25); transition: transform .18s ease-out; }
-.held #tree { pointer-events: auto; }
+.noside :is(#tree, #edge) { display: none; }
 #finder { position: fixed; z-index: 30; top: 48px; left: 50%; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); padding: 6px; background: var(--lit); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 32px rgb(0 0 0 / .3); }
 #finder input { width: 100%; height: 34px; padding: 0 10px; font: inherit; font-size: 15px; color: var(--ink); background: none; border: 0; outline: 0; }
 #found { max-height: min(50vh, 420px); overflow: auto; border-top: 1px solid var(--line); padding-top: 6px; }
@@ -142,7 +139,6 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 .md .none { color: var(--soft); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (prefers-contrast: more) { :root { --soft: var(--ink); --line: var(--soft); } }
-@media (prefers-reduced-motion: reduce) { .noside #tree { transition: none; } }
 
 /* The window of lcat: the file is all there is, with an outline beside it. */
 .view #bar { gap: 10px; padding-right: 12px; }
