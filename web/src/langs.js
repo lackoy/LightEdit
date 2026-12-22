@@ -27,7 +27,7 @@ const C = "auto break case char const continue default do double else enum exter
 // check: "native" = Go standard library parser, "tree" = Lezer parser, none = highlighting only.
 // words: "all" completes any word in the file, "member" only after a dot (the language package does the rest).
 export const LANGS = [
-  { id: "text", name: "일반 텍스트", ext: "txt log" },
+  { id: "text", name: "Plain Text", ext: "txt log" },
   { id: "markdown", name: "Markdown", ext: "md markdown mdown", make: () => markdown({ base: markdownLanguage, codeLanguages: fences, extensions: mathSyntax }) },
   { id: "go", name: "Go", ext: "go", make: go, check: "native", words: "all", kw: words("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var any append bool byte cap close copy delete error false float64 int int64 len make max min new nil panic print println recover rune string true uint8") },
   { id: "javascript", name: "JavaScript", ext: "js jsx mjs cjs", make: () => javascript({ jsx: true }), check: "tree", words: "member" },
@@ -37,7 +37,7 @@ export const LANGS = [
   { id: "html", name: "HTML", ext: "html htm", make: html, check: "tree" },
   { id: "css", name: "CSS", ext: "css", make: css, check: "tree" },
   { id: "json", name: "JSON", ext: "json", make: json, check: "native", words: "all", kw: words("true false null") },
-  { id: "jsonc", name: "JSON (주석 허용)", ext: "jsonc json5", make: () => javascript(), words: "all" },
+  { id: "jsonc", name: "JSON with Comments", ext: "jsonc json5", make: () => javascript(), words: "all" },
   { id: "yaml", name: "YAML", ext: "yml yaml", make: yaml, check: "tree", words: "all" },
   { id: "toml", name: "TOML", ext: "toml", make: () => StreamLanguage.define(toml), words: "all" },
   { id: "xml", name: "XML", ext: "xml svg plist", make: xml, check: "tree" },

@@ -3,7 +3,7 @@ import { snippet, pickedCompletion } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 
-// ---------- matching Korean while a syllable is still being typed ----------
+// ---------- Korean command names also work; this matches them while a syllable is still being typed ----------
 const LEAD = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ".split("");
 const TAIL = ",ㄱ,ㄲ,ㄱㅅ,ㄴ,ㄴㅈ,ㄴㅎ,ㄷ,ㄹ,ㄹㄱ,ㄹㅁ,ㄹㅂ,ㄹㅅ,ㄹㅌ,ㄹㅍ,ㄹㅎ,ㅁ,ㅂ,ㅂㅅ,ㅅ,ㅆ,ㅇ,ㅈ,ㅊ,ㅋ,ㅌ,ㅍ,ㅎ".split(",");
 const VOWEL = "ㅏ,ㅐ,ㅑ,ㅒ,ㅓ,ㅔ,ㅕ,ㅖ,ㅗ,ㅗㅏ,ㅗㅐ,ㅗㅣ,ㅛ,ㅜ,ㅜㅓ,ㅜㅔ,ㅜㅣ,ㅠ,ㅡ,ㅡㅣ,ㅣ".split(",");
@@ -17,24 +17,25 @@ function letters(s) {
 }
 
 // ---------- commands ----------
+const HEAD = "Heading ";
 const today = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 // block: starts on its own line. gap: also needs an empty line above and below.
 const COMMANDS = [
-  { label: "제목 1", keys: "제목1 h1 heading1", detail: "#", block: true, text: "# " },
-  { label: "제목 2", keys: "제목2 h2 heading2", detail: "##", block: true, text: "## " },
-  { label: "제목 3", keys: "제목3 h3 heading3", detail: "###", block: true, text: "### " },
-  { label: "목록", keys: "목록 list ul bullet", detail: "-", block: true, list: true, text: "- " },
-  { label: "번호 목록", keys: "번호목록 number ol", detail: "1.", block: true, list: true, text: "1. " },
-  { label: "체크리스트", keys: "체크리스트 할일 todo check task", detail: "- [ ]", block: true, list: true, text: "- [ ] " },
-  { label: "인용", keys: "인용 quote", detail: ">", block: true, text: "> " },
-  { label: "구분선", keys: "구분선 hr divider line", detail: "---", block: true, gap: true, text: "---\n" },
-  { label: "표", keys: "표 table", table: true, block: true, gap: true },
-  { label: "코드 블록", keys: "코드블록 code", detail: "```", block: true, snip: "```\n${}\n```", code: true },
-  { label: "링크", keys: "링크 link url", detail: "[글자](주소)", snip: "[${글자}](${주소})${}" },
-  { label: "이미지", keys: "이미지 그림 사진 image img picture", detail: "![설명](경로)", snip: "![${설명}](${경로})${}" },
-  { label: "오늘 날짜", keys: "오늘날짜 날짜 today date", date: true },
-  { label: "수식 블록", keys: "수식블록 math latex tex equation", detail: "$$", block: true, gap: true, snip: "$$\n${수식}\n$$\n${}" },
-  { label: "문장 속 수식", keys: "문장속수식 수식 inline math latex tex", detail: "$수식$", snip: "$" + "${수식}" + "$" + "${}" },
+  { label: "Heading 1", keys: "제목1 h1 heading1", detail: "#", block: true, text: "# " },
+  { label: "Heading 2", keys: "제목2 h2 heading2", detail: "##", block: true, text: "## " },
+  { label: "Heading 3", keys: "제목3 h3 heading3", detail: "###", block: true, text: "### " },
+  { label: "List", keys: "목록 list ul bulleted", detail: "-", block: true, list: true, text: "- " },
+  { label: "Numbered List", keys: "번호목록 numbered ol", detail: "1.", block: true, list: true, text: "1. " },
+  { label: "Checklist", keys: "체크리스트 할일 todo checklist task", detail: "- [ ]", block: true, list: true, text: "- [ ] " },
+  { label: "Quote", keys: "인용 quote blockquote", detail: ">", block: true, text: "> " },
+  { label: "Divider", keys: "구분선 hr divider line", detail: "---", block: true, gap: true, text: "---\n" },
+  { label: "Table", keys: "표 table", table: true, block: true, gap: true },
+  { label: "Code Block", keys: "코드블록 codeblock", detail: "```", block: true, snip: "```\n${}\n```", code: true },
+  { label: "Link", keys: "링크 link url", detail: "[text](address)", snip: "[${text}](${address})${}" },
+  { label: "Image", keys: "이미지 그림 사진 image img picture", detail: "![description](path)", snip: "![${description}](${path})${}" },
+  { label: "Today’s Date", keys: "오늘날짜 날짜 today date", date: true },
+  { label: "Math Block", keys: "수식블록 mathblock latex tex equation", detail: "$$", block: true, gap: true, snip: "$$\n${formula}\n$$\n${}" },
+  { label: "Inline Math", keys: "문장속수식 수식 inlinemath math latex tex", detail: "$formula$", snip: "$" + "${formula}" + "$" + "${}" },
 ].map(c => ({ ...c, find: c.keys.split(" ").map(letters) }));
 
 const VERBATIM = /^(FencedCode|CodeBlock|InlineCode|InlineMath|BlockMath|HTMLBlock|HTMLTag|URL|LinkReference)$/;
@@ -45,7 +46,7 @@ export function inside(state, pos, names) {
 
 function tableText(cols, rows) {
   const row = f => "| " + Array.from({ length: cols }, (_, i) => f(i)).join(" | ") + " |";
-  return [row(i => `제목 ${i + 1}`), row(() => "-----"), ...Array.from({ length: rows }, () => row(() => "     "))].join("\n");
+  return [row(i => HEAD + (i + 1)), row(() => "-----"), ...Array.from({ length: rows }, () => row(() => "     "))].join("\n");
 }
 
 // List and quote marks at the start of a line, such as "> - ".
@@ -84,7 +85,7 @@ function applyCommand(cmd, size, lang) {
     const at = start + lead.length;
     view.dispatch({
       changes: { from: start, to, insert: lead + body + tail },
-      selection: cmd.table ? { anchor: at + 2, head: at + 2 + "제목 1".length } : { anchor: at + body.length },
+      selection: cmd.table ? { anchor: at + 2, head: at + 2 + (HEAD + 1).length } : { anchor: at + body.length },
       annotations: picked, userEvent: "input.complete", scrollIntoView: true,
     });
   };
@@ -109,13 +110,13 @@ export const slashSource = langs => ctx => {
       const name = letters(size ? size[1] : m[1]);
       if (!cmd.find.some(k => k.startsWith(name)) || (arg && !/^\d+(x\d*)?$/.test(arg))) continue;
       const cols = Math.min(20, Math.max(1, +size?.[2] || 3)), rows = Math.min(100, Math.max(1, +size?.[3] || 2));
-      add(cmd, "표", `${cols}칸 × ${rows}줄`, applyCommand(cmd, { cols, rows }));
+      add(cmd, cmd.label, `${cols} × ${rows}`, applyCommand(cmd, { cols, rows }));
       continue;
     }
     if (!cmd.find.some(k => k.startsWith(word))) continue;
     if (cmd.code) {
       if (!arg) add(cmd, cmd.label, cmd.detail, applyCommand(cmd));
-      if (word.length > 1) for (const l of langs) if (!arg || l.id.startsWith(arg) || l.ext.includes(arg)) add(cmd, `${l.name} 코드`, "```" + l.id, applyCommand(cmd, null, l.id));
+      if (word.length > 1) for (const l of langs) if (!arg || l.id.startsWith(arg) || l.ext.includes(arg)) add(cmd, `${l.name} Code`, "```" + l.id, applyCommand(cmd, null, l.id));
     } else if (m[2] == null) add(cmd, cmd.label, cmd.date ? today() : cmd.detail, applyCommand(cmd));
   }
   return options.length ? { from: ctx.pos - m[0].trimStart().length, filter: false, options } : null;

@@ -1,4 +1,4 @@
-import { el, call, style, theme, phrases, renderMath } from "./look.js";
+import { el, call, count, style, theme, phrases, renderMath } from "./look.js";
 import { EditorState, Text, Compartment, Annotation, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, placeholder, rectangularSelection } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
@@ -27,7 +27,7 @@ const live = d => d.views[0]?.state || d.state;
 const text = d => live(d).doc;
 
 function addDoc({ fid = 0, name, dir = "", text = "" }) {
-  const d = { key: ++lastKey, fid, dir, name: name || (++untitled === 1 ? "제목 없음" : `제목 없음 ${untitled}`), views: [], langBox: new Compartment() };
+  const d = { key: ++lastKey, fid, dir, name: name || (++untitled === 1 ? "Untitled" : `Untitled ${untitled}`), views: [], langBox: new Compartment() };
   d.lang = name ? forName(name) : byId("markdown");
   d.first = text; // what langExtensions looks at while there is no state yet
   d.state = EditorState.create({ doc: text, extensions: extensions(d) });
@@ -98,20 +98,20 @@ async function treeErrors(view, state, lang) {
     if (missing) {
       const tag = n.node.parent?.firstChild, name = tag?.getChild("TagName"), label = name ? state.sliceDoc(name.from, name.to) : "";
       if (!tag || (lang.id !== "xml" && OPTIONAL.has(label.toLowerCase()))) return;
-      out.push({ from: tag.from, to: tag.to, severity: "error", message: `<${label}>를 닫는 태그가 없습니다` });
+      out.push({ from: tag.from, to: tag.to, severity: "error", message: `<${label}> has no closing tag` });
       return;
     }
     let { from, to } = n, message;
     const openTag = n.node.parent?.name === "Element" && n.node.parent.getChild("OpenTag"), tagName = openTag && openTag.getChild("TagName");
     if (tagName && from === to) {
-      out.push({ from: openTag.from, to: openTag.to, severity: "error", message: `<${state.sliceDoc(tagName.from, tagName.to)}>를 닫는 태그가 없습니다` });
+      out.push({ from: openTag.from, to: openTag.to, severity: "error", message: `<${state.sliceDoc(tagName.from, tagName.to)}> has no closing tag` });
       return false;
     }
     const got = state.sliceDoc(from, Math.min(to, from + 20)).trim().split("\n")[0];
     const parent = n.node.parent, first = parent?.firstChild, open = first && first.to - first.from === 1 && state.sliceDoc(first.from, first.to);
-    if (n.name === "MismatchedCloseTag") message = `짝이 맞지 않는 닫는 태그: ${got}`;
-    else if (PAIR[open] && !parent.getChild(PAIR[open])) { message = `'${open}'를 닫는 '${PAIR[open]}'가 없습니다`; from = first.from; to = first.to; }
-    else message = got ? `여기에 올 수 없는 코드: ${got}` : "이 위치에 빠진 코드가 있습니다";
+    if (n.name === "MismatchedCloseTag") message = `Closing tag does not match: ${got}`;
+    else if (PAIR[open] && !parent.getChild(PAIR[open])) { message = `'${open}' has no closing '${PAIR[open]}'`; from = first.from; to = first.to; }
+    else message = got ? `Unexpected code: ${got}` : "Something is missing here";
     if (from === to) from = Math.max(state.doc.lineAt(from).from, from - 1);
     if (!out.some(o => o.from === from && o.to === to)) out.push({ from, to, severity: "error", message });
     return false;
@@ -154,8 +154,8 @@ function extensions(d) {
     autocompletion({ defaultKeymap: false, icons: false, interactionDelay: 0, activateOnTypingDelay: 50 }),
     keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab, ...defaultKeymap]),
     syntaxHighlighting(style), theme, phrases, EditorState.tabSize.of(4),
-    placeholder("내용을 쓰거나 ⌘O로 파일을 여세요. ⌘P는 파일 찾기, ⌘L은 언어 선택"),
-    EditorView.contentAttributes.of({ "aria-label": "편집기", spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
+    placeholder("Start typing, or press ⌘O to open a file. ⌘P finds a file, ⌘L picks the language"),
+    EditorView.contentAttributes.of({ "aria-label": "Editor", spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
     d.langBox.of(langExtensions(d.lang, d)),
     EditorView.updateListener.of(u => {
       const from = u.view;
@@ -234,7 +234,7 @@ function setSecond(kind) { // null | "edit" | "preview"
     panes.push(p);
     $("panes").append(makeDivider(), p.root);
     if (p.preview) {
-      p.md = el("article", "md"); p.md.tabIndex = 0; p.md.setAttribute("aria-label", "미리보기");
+      p.md = el("article", "md"); p.md.tabIndex = 0; p.md.setAttribute("aria-label", "Preview");
       p.body.append(p.md);
       p.md.addEventListener("click", followLink);
       p.md.addEventListener("auxclick", e => { if (e.target.closest("a")) e.preventDefault(); });
@@ -250,7 +250,7 @@ function setSecond(kind) { // null | "edit" | "preview"
 function makeDivider() {
   const d = el("div", "divider");
   d.tabIndex = 0;
-  d.setAttribute("role", "separator"); d.setAttribute("aria-orientation", "vertical"); d.setAttribute("aria-label", "화면 비율 조절");
+  d.setAttribute("role", "separator"); d.setAttribute("aria-orientation", "vertical"); d.setAttribute("aria-label", "Resize panes");
   let ratio = 0.5;
   const set = r => { ratio = Math.min(0.8, Math.max(0.2, r)); panes[0].root.style.flexGrow = ratio / (1 - ratio); d.setAttribute("aria-valuenow", Math.round(ratio * 100)); };
   set(ratio);
@@ -271,7 +271,7 @@ function schedulePreview(wait = 120) {
     const p = panes[1], d = panes[0].doc;
     if (!p?.preview) return;
     if (rendering) { again = true; return; } // one at a time, then only the newest text
-    if (d.lang.id !== "markdown") { p.md.replaceChildren(el("p", "none", "Markdown 파일을 선택하면 여기에 미리보기가 나옵니다.")); return; }
+    if (d.lang.id !== "markdown") { p.md.replaceChildren(el("p", "none", "Select a Markdown file to see its preview here.")); return; }
     let html;
     rendering = true;
     try { html = (await call("render", { fid: d.fid, text: text(d).toString() })).html; } finally { rendering = false; }
@@ -282,7 +282,7 @@ function schedulePreview(wait = 120) {
     const remote = [...p.md.querySelectorAll("img[data-src]")], load = () => { d.remote = true; remote.forEach(i => { i.src = i.dataset.src; }); };
     if (d.remote) load();
     else if (remote.length) {
-      const b = el("button", "remote", `외부 이미지 ${remote.length}개 불러오기`);
+      const b = el("button", "remote", `Load ${count(remote.length, "remote image")}`);
       b.addEventListener("click", () => { load(); b.remove(); });
       p.md.prepend(b);
     }
@@ -302,7 +302,7 @@ function followLink(e) {
   const href = a.getAttribute("href") || "";
   if (href.startsWith("#")) { let id = href.slice(1); try { id = decodeURIComponent(id); } catch {} document.getElementById("md-" + id)?.scrollIntoView(); }
   else if (/^(https?|mailto):/i.test(href)) call("browse", { url: href });
-  else notice("파일 링크는 ⌘O로 열어 주세요");
+  else notice("Press ⌘O to open linked files");
 }
 
 // ---------- chrome ----------
@@ -311,7 +311,7 @@ function renderPanes() {
   $("panes").classList.toggle("two", panes.length > 1);
   for (const p of panes) {
     p.root.classList.toggle("lit", p === active);
-    p.title.textContent = p.preview ? "미리보기" : p.doc.name;
+    p.title.textContent = p.preview ? "Preview" : p.doc.name;
   }
   $("preview").setAttribute("aria-pressed", String(!!panes[1]?.preview));
   $("split").setAttribute("aria-pressed", String(!!panes[1] && !panes[1].preview));
@@ -343,24 +343,24 @@ function renderTabs() {
     const tab = box.children[i], on = d === cur, dirty = isDirty(d);
     if (on && (!tab.classList.contains("on") || tab.doc !== d)) requestAnimationFrame(() => tab.scrollIntoView({ inline: "nearest", block: "nearest" }));
     tab.doc = d; tab.tabIndex = 0;
-    tab.title = d.dir ? d.dir + "/" + d.name : "아직 저장하지 않은 파일";
+    tab.title = d.dir ? d.dir + "/" + d.name : "Not saved yet";
     tab.classList.toggle("on", on); tab.classList.toggle("dirty", dirty);
     tab.setAttribute("aria-selected", String(on));
     tab.firstChild.textContent = d.name;
-    tab.lastChild.setAttribute("aria-label", `${d.name} 닫기${dirty ? " (저장 안 됨)" : ""}`);
+    tab.lastChild.setAttribute("aria-label", `Close ${d.name}${dirty ? " (not saved)" : ""}`);
   });
   markTree();
 }
 function renderStatus() {
   const d = current(), v = editPane().view, s = v.state, head = s.selection.main.head, line = s.doc.lineAt(head);
-  $("pos").textContent = `${line.number}줄 ${head - line.from + 1}칸`;
+  $("pos").textContent = `Line ${line.number}, Col ${head - line.from + 1}`;
   $("lang").value = d.lang.id;
   let n = 0, first = null;
   forEachDiagnostic(s, (x, from) => { n++; if (!first || from < first.from) first = { from, msg: x.message }; });
   const b = $("problems");
   b.classList.toggle("bad", n > 0);
   b.disabled = !n;
-  b.textContent = n ? `문법 오류 ${n}개: ${s.doc.lineAt(first.from).number}줄, ${first.msg}` : d.lang.check ? (d.checked?.doc !== s.doc ? "문법 검사 중" : d.checked.big ? "파일이 커서 문법 검사를 하지 않음" : "문법 오류 없음") : d.lang.id === "markdown" || d.lang.id === "text" ? "" : "문법 검사를 지원하지 않는 언어";
+  b.textContent = n ? `${count(n, "syntax error")}. Line ${s.doc.lineAt(first.from).number}: ${first.msg}` : d.lang.check ? (d.checked?.doc !== s.doc ? "Checking syntax" : d.checked.big ? "File too large to check" : "No syntax errors") : d.lang.id === "markdown" || d.lang.id === "text" ? "" : "No syntax check for this language";
 }
 let noticeTimer;
 function notice(msg) {
@@ -383,7 +383,7 @@ function opened(list) {
   let last;
   for (const f of list || []) {
     if (f.top) { setTop(f.top, true); continue; }
-    if (f.err) { ask("파일을 열지 못했습니다", f.err, ["확인"]); continue; }
+    if (f.err) { ask("Could not open the file", f.err, ["OK"]); continue; }
     const have = f.fid && docs.find(d => d.fid && d.dir === f.dir && d.name === f.name);
     if (have) { if (have.fid !== f.fid) call("close", { fid: f.fid }); last = have; continue; }
     last = addDoc(f);
@@ -391,10 +391,10 @@ function opened(list) {
     if (f.draft != null) {
       last.state = last.state.update({ changes: { from: 0, to: last.state.doc.length, insert: f.draft } }).state;
       sendDraft(last);
-      notice("화면이 다시 시작되어 열린 파일과 저장하지 않은 내용을 복원했습니다");
+      notice("The window restarted. Open files and unsaved changes are back");
     }
-    if (f.new) notice(`새 파일입니다. 저장하면 ${f.dir}/${f.name}에 만들어집니다`);
-    if (f.mixed) notice(`${f.name}: 줄바꿈 방식이 섞여 있어 저장하면 하나로 통일됩니다`);
+    if (f.new) notice(`New file. Saving creates ${f.dir}/${f.name}`);
+    if (f.mixed) notice(`${f.name}: line endings are mixed. Saving makes them all the same`);
   }
   if (!last) return;
   openInPane(last);
@@ -422,21 +422,21 @@ async function save(d, as) {
   else {
     r = await call("save", { fid: d.fid, text: content });
     if (r.conflict) {
-      const c = r.gone ? await ask(`${d.name} 파일이 없어졌습니다`, "다른 곳에서 지우거나 이름을 바꿨습니다. 저장하면 이 이름으로 다시 만듭니다.", ["취소", "다시 만들기"])
-        : await ask(`${d.name} 파일이 다른 곳에서 바뀌었습니다`, "덮어쓰면 다른 곳에서 바뀐 내용이 사라집니다.", ["취소", "덮어쓰기"]);
+      const c = r.gone ? await ask(`“${d.name}” is gone`, "It was deleted or renamed somewhere else. Saving creates it again with this name.", ["Cancel", "Create Again"])
+        : await ask(`“${d.name}” was changed somewhere else`, "Overwriting it loses those changes.", ["Cancel", "Overwrite"]);
       if (c !== 1) return false;
       r = await call("save", { fid: d.fid, text: content, force: true });
     }
   }
   if (r.cancel) return false;
-  if (r.err) { await ask("저장하지 못했습니다", r.err, ["확인"]); return false; }
+  if (r.err) { await ask("Could not save the file", r.err, ["OK"]); return false; }
   d.saved = doc;
   if (r.fid) {
     const renamed = r.name !== d.name;
     Object.assign(d, { fid: r.fid, name: r.name, dir: r.dir, via: null });
     if (renamed && forName(r.name) !== d.lang) setLang(d, forName(r.name));
   }
-  notice(`${d.name} 저장됨`);
+  notice(`Saved ${d.name}`);
   follow(d);
   queueDraft(d);
   render();
@@ -445,13 +445,13 @@ async function save(d, as) {
 async function mayDiscard(d) {
   if (!isDirty(d) || d.discard?.eq(text(d))) return true;
   openInPane(d);
-  const c = await ask(`${d.name}의 변경 내용을 저장할까요?`, "저장하지 않으면 바뀐 내용이 사라집니다.", ["저장", "취소", "저장 안 함"]);
+  const c = await ask(`Save the changes to “${d.name}”?`, "If you do not save, the changes are lost.", ["Save", "Cancel", "Don’t Save"]);
   if (c === 0) return await save(d) && mayDiscard(d); // asks again if more was typed while saving
   if (c === 2) d.discard = text(d);
   return c === 2;
 }
 let busy = false; // one dialog flow at a time
-async function guarded(f) { if (busy) return; busy = true; try { return await f(); } catch (e) { notice("작업을 끝내지 못했습니다: " + e.message); } finally { busy = false; } }
+async function guarded(f) { if (busy) return; busy = true; try { return await f(); } catch (e) { notice("Could not finish: " + e.message); } finally { busy = false; } }
 const closeDoc = d => guarded(async () => {
   d.discard = null;
   if (!await mayDiscard(d)) return;
@@ -522,23 +522,23 @@ async function branch(id, path, deep) {
     }));
     ul.append(li);
   }
-  if (r.more) ul.append(el("p", "", `항목 ${r.more}개는 표시하지 않음`));
+  if (r.more) ul.append(el("p", "", `${count(r.more, "more item")} not shown`));
   return ul;
 }
 async function drawTree() {
-  try { await redraw(); } catch (e) { notice("폴더를 표시하지 못했습니다: " + e.message); }
+  try { await redraw(); } catch (e) { notice("Could not show the folder: " + e.message); }
 }
 async function redraw() {
   const box = $("tree"), run = ++drawing;
   if (!sideOn() || naming) return;
-  if (!top) { box.replaceChildren(el("p", "", "파일이나 폴더를 열면 여기에 폴더 구조가 보입니다.")); return; }
+  if (!top) { box.replaceChildren(el("p", "", "Open a file or folder to see its folder here.")); return; }
   const list = await branch(top.id, top.path, 0);
   if (run !== drawing || naming) return; // a newer one is on its way
   const head = el("header"), name = el("h2", "", top.name), at = document.activeElement, free = at === document.body || box.contains(at), // else the user has moved on to the text
     want = free && wantFocus, stay = free && at.path, y = box.scrollTop;
   name.title = top.path;
   head.append(name);
-  for (const [label, icon, dir] of [["새 파일", newFile, false], ["새 폴더", newFolder, true]]) {
+  for (const [label, icon, dir] of [["New File", newFile, false], ["New Folder", newFolder, true]]) {
     const b = el("button"); b.title = label; b.setAttribute("aria-label", label); b.append(icon());
     b.addEventListener("click", () => addNode(top.id, top.path, dir));
     head.append(b);
@@ -590,7 +590,7 @@ async function addNode(id, path, dir) {
   const list = home?.querySelector("ul");
   if (!list) return;
   typeName(box => { const li = el("li"); box.style.setProperty("--deep", list.querySelector(".node")?.style.getPropertyValue("--deep") || (home.querySelector(".node")?.style.getPropertyValue("--deep") ?? -1) - -1); li.append(box); list.prepend(li); box.scrollIntoView({ block: "nearest" }); },
-    "", dir ? "새 폴더 이름" : "새 파일 이름", async name => {
+    "", dir ? "New folder name" : "New file name", async name => {
       const r = await call("create", { id, name, dir });
       if (r.err) return r.err;
       if (dir) unfolded.add(pathIn(path, name));
@@ -602,7 +602,7 @@ function renameNode(b) {
   b = !naming && nodes().find(n => n.path === b.path); // the tree may have been drawn again since
   if (!b) return;
   const from = b.path, to = name => pathIn(b.parentPath, name);
-  typeName(box => { box.style.setProperty("--deep", b.style.getPropertyValue("--deep")); b.replaceWith(box); }, b.node.name, "새 이름", async name => {
+  typeName(box => { box.style.setProperty("--deep", b.style.getPropertyValue("--deep")); b.replaceWith(box); }, b.node.name, "New name", async name => {
     const r = await call("rename", { id: b.node.id, name });
     if (r.err) return r.err;
     for (const m of r.moved || []) {
@@ -625,7 +625,7 @@ const trashNode = b => guarded(async () => {
   const next = (all.slice(at + 1).find(n => !inPath(n.path, b.path)) || all[at - 1])?.path;
   const r = await call("trash", { id: b.node.id, unsaved: gone.filter(isDirty).length });
   if (r.cancel) { focusNode(b.path); return; }
-  if (r.err) { await ask("옮기지 못했습니다", r.err, ["확인"]); return; }
+  if (r.err) { await ask("Could not move it", r.err, ["OK"]); return; }
   let kept = 0;
   for (const d of gone) {
     if (!docs.includes(d)) continue;
@@ -643,7 +643,7 @@ const trashNode = b => guarded(async () => {
   if (!docs.length) { untitled = 0; addDoc({}); }
   for (const p of panes) if (!p.preview && !docs.includes(p.doc)) show(p, docs[0]);
   unfolded.delete(b.path);
-  notice(kept ? `${b.node.name} 휴지통으로 옮김. 그동안 입력한 내용은 새 문서로 남겨 둠` : `${b.node.name} 휴지통으로 옮김`);
+  notice(kept ? `Moved ${b.node.name} to the Trash. What you typed meanwhile is in a new document` : `Moved ${b.node.name} to the Trash`);
   wantFocus = next || top.path; // the top has no entry, so that means the text
   render(); schedulePreview(0); drawTree();
 });
@@ -652,9 +652,9 @@ function nodeMenu(x, y, b) {
   const menu = el("div", "menu"), folder = b?.node.dir ? [b.node.id, b.path] : b ? [b.parentId, b.parentPath] : [top.id, top.path];
   menu.id = "menu"; menu.setAttribute("role", "menu");
   const add = (label, key, run) => { const i = el("button", "", label); i.setAttribute("role", "menuitem"); if (key) i.append(el("kbd", "", key)); i.addEventListener("click", () => { closeMenu(); run(); }); menu.append(i); };
-  add("새 파일", "", () => addNode(...folder, false));
-  add("새 폴더", "", () => addNode(...folder, true));
-  if (b) { menu.append(el("hr")); add("이름 바꾸기", "F2", () => renameNode(b)); add("휴지통으로 이동", "⌘⌫", () => trashNode(b)); }
+  add("New File", "", () => addNode(...folder, false));
+  add("New Folder", "", () => addNode(...folder, true));
+  if (b) { menu.append(el("hr")); add("Rename", "F2", () => renameNode(b)); add("Move to Trash", "⌘⌫", () => trashNode(b)); }
   document.body.append(menu);
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px";
   menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
@@ -793,7 +793,7 @@ function openFinder(kind, label, items) { // items: { name, path (searched), key
       row.addEventListener("mousedown", e => { e.preventDefault(); pick(i); });
       return row;
     }));
-    if (!found.length) list.append(el("p", "", box.busy ? "찾는 중" : "찾는 항목이 없습니다"));
+    if (!found.length) list.append(el("p", "", box.busy ? "Searching" : "Nothing found"));
     mark(0);
   };
   const pick = i => { const f = found[i]; if (f) { closeFinder(); trying(f.run); } };
@@ -816,12 +816,12 @@ function openFinder(kind, label, items) { // items: { name, path (searched), key
   return { box, set: more => { if (finder !== box) return; items = more; const keep = moved && found[at]?.key; fill(); const i = keep ? found.findIndex(f => f.key === keep) : -1; if (i > 0) { moved = true; mark(i); } } };
 }
 // Not "guarded": a slow folder must not hold up saving.
-const trying = async f => { try { await f(); } catch (e) { notice("작업을 끝내지 못했습니다: " + e.message); } };
+const trying = async f => { try { await f(); } catch (e) { notice("Could not finish: " + e.message); } };
 function findFile() {
   const base = top?.path, relative = p => top && inPath(p, base === "/" ? "" : base) ? p.slice(base === "/" ? 1 : base.length + 1) : "";
   const cur = current(), tabs = [...docs].sort((a, b) => (a === cur) - (b === cur) || (b.used || 0) - (a.used || 0)) // the file used before this one comes first
-    .map(d => ({ name: d.name, path: relative(shown(d)) || d.name, key: d, note: "열린 파일", icon: () => iconFor(d.name, false), run: () => { if (docs.includes(d)) { openInPane(d); follow(d); } else notice(`${d.name} 파일은 이미 닫혔습니다`); } }));
-  const f = openFinder("file", "파일 이름", tabs);
+    .map(d => ({ name: d.name, path: relative(shown(d)) || d.name, key: d, note: "Open", icon: () => iconFor(d.name, false), run: () => { if (docs.includes(d)) { openInPane(d); follow(d); } else notice(`${d.name} is already closed`); } }));
+  const f = openFinder("file", "File name", tabs);
   if (!f || !top) return;
   const { id, picked } = top;
   f.box.busy = true;
@@ -829,20 +829,20 @@ function findFile() {
     let r = {};
     try { r = await call("files", { id, force: picked }); } catch (e) { r.err = e.message; }
     f.box.busy = false;
-    if (r.err && finder === f.box) notice("폴더에서 파일을 찾지 못했습니다: " + r.err);
+    if (r.err && finder === f.box) notice("Could not search the folder: " + r.err);
     const have = new Set(docs.flatMap(d => [shown(d), pathOf(d)]));
     f.set([...tabs, ...(r.entries || []).map(e => ({ ...e, key: pathIn(base, e.rel) })).filter(e => !have.has(e.key)).map(e => ({
       name: e.name, path: e.rel, key: e.key, note: e.rel.slice(0, -e.name.length - 1), icon: () => iconFor(e.name, false),
       run: async () => { const d = opened(await call("openNode", { id: e.id })); if (d) { d.via = e.key; markTree(); } },
     }))]);
     if (finder !== f.box) return;
-    if (r.flat) notice("홈 폴더에서는 하위 폴더를 찾지 않습니다. ⌘O로 폴더를 여세요");
-    else if (r.more) notice("폴더가 커서 일부 파일만 찾습니다");
+    if (r.flat) notice("Folders inside your home folder are not searched. Press ⌘O to open one");
+    else if (r.more) notice("The folder is large, so only some files are searched");
   });
 }
 function findLang() {
   const d = current();
-  openFinder("lang", "언어 이름이나 확장자", [d.lang, ...LANGS.filter(l => l !== d.lang)].map(l => ({ name: l.name, path: [l.name, l.id, ...l.ext].join(" "), key: l, exact: [l.id, ...l.ext], note: l === d.lang ? "지금 언어" : "." + l.ext[0], run: () => setLang(d, l) })));
+  openFinder("lang", "Language name or extension", [d.lang, ...LANGS.filter(l => l !== d.lang)].map(l => ({ name: l.name, path: [l.name, l.id, ...l.ext].join(" "), key: l, exact: [l.id, ...l.ext], note: l === d.lang ? "Current" : "." + l.ext[0], run: () => setLang(d, l) })));
 }
 addEventListener("keydown", e => { // ⌘1 to ⌘8 go to that tab, ⌘9 to the last one
   if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || !/^Digit[1-9]$/.test(e.code)) return;

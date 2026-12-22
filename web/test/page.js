@@ -32,7 +32,7 @@
   is("undo in a name leaves the last typed text alone", all(".tab").find(t => t.firstChild.textContent === "f001.md").classList.contains("dirty")); key("Escape"); await wait(250);
   await click("link.md"); is("a link opens", text().startsWith("outside"));
   key("a"); is("typing goes to the text of a link too", act().classList.contains("cm-content"));
-  await click("outfolder"); is("a folder link that leads out stays shut", tree.innerText.includes("폴더 밖을 가리키는 링크"));
+  await click("outfolder"); is("a folder link that leads out stays shut", tree.innerText.includes("leads out of the folder"));
   await click("outfolder");
   await click("f002.md", 2); is("a double click goes to the text", act().classList.contains("cm-content"));
 
@@ -51,21 +51,21 @@
   editor(); LE.run("undo"); await wait(50); is("undo in the text still works", tab(), "f001.md");
 
   // New, rename
-  $('#tree header button[title="새 파일"]').click(); await wait(250); is("name field", act().tagName, "INPUT");
+  $('#tree header button[title="New File"]').click(); await wait(250); is("name field", act().tagName, "INPUT");
   key("Escape"); await wait(250); is("Escape at the top goes to the text", act().classList.contains("cm-content"));
-  const add = $('#tree header button[title="새 파일"]'); add.click(); add.click(); await wait(300);
+  const add = $('#tree header button[title="New File"]'); add.click(); add.click(); await wait(300);
   is("two quick clicks give one field", all(".naming input").length, 1);
-  act().value = "f002.md"; key("Enter"); await wait(250); is("a used name is refused", $("#notice").innerText.includes("이미 있습니다") && act().tagName === "INPUT");
+  act().value = "f002.md"; key("Enter"); await wait(250); is("a used name is refused", $("#notice").innerText.includes("already taken") && act().tagName === "INPUT");
   act().value = "한글.md"; key("Enter", { isComposing: true }); is("Enter that ends a Korean letter does not submit", act().tagName, "INPUT");
   key("Enter"); await wait(450); is("a new file opens", tab(), "한글.md");
-  await type("내용"); await menu("한글.md"); await back(); await pick("이름 바꾸기"); is("rename works after a redraw", act().tagName, "INPUT");
+  await type("내용"); await menu("한글.md"); await back(); await pick("Rename"); is("rename works after a redraw", act().tagName, "INPUT");
   act().value = "x.js"; key("Enter"); await wait(300);
   is("rename keeps the tab and its text", [tab(), text(), $("#lang").value], ["x.js*", "내용", "javascript"]);
   is("rename keeps focus", act() === node("x.js"));
   LE.run("save"); await wait(250); is("saved under the new name", tab(), "x.js");
 
   // Trash; the test server takes 600 ms for it
-  await click("f050.md"); key("Backspace", { metaKey: true }); await wait(120); editor(); await type("late "); await until(() => !node("f050.md")); await until(() => $("#notice").innerText.includes("새 문서")); await wait(200);
+  await click("f050.md"); key("Backspace", { metaKey: true }); await wait(120); editor(); await type("late "); await until(() => !node("f050.md")); await until(() => $("#notice").innerText.includes("new document")); await wait(200);
   is("text typed during the move is kept", [tab(), text().startsWith("late ")], ["f050.md*", true]);
   is("focus stays in the text", act().classList.contains("cm-content"));
   await click("f060.md"); key("Backspace", { metaKey: true });
@@ -79,7 +79,9 @@
   const slash = async (before, cmd, k, want) => { await fresh(before); await type(cmd); key(k); await wait(100); is(`${JSON.stringify(before + cmd)} ${k}`, text(), want); };
   await slash("run ", "/list", "Enter", "run /list\n");
   await slash("- ", "/할일", "Tab", "- [ ] ");
-  await slash("> ", "/수식", "Tab", "> $$\n> 수식\n> $$\n> ");
+  await slash("", "/numbered", "Enter", "1. ");
+  await slash("", "/table 1x1", "Enter", "| Heading 1 |\n| ----- |\n|       |");
+  await slash("> ", "/수식", "Tab", "> $$\n> formula\n> $$\n> ");
   await fresh("> | a | b |\n> | --- | --- |\n> | c | d |"); key("Tab"); await wait(50); await type("X");
   is("Tab at the end of a table adds a row", text().split("\n").at(-1), "> | X      |       |");
   await fresh("$\\def\\a#1{#1#1}\\a{x}$ $\\label{notice}x$"); LE.run("preview"); await wait(400);
@@ -116,7 +118,7 @@
   await ask("in.md");
   key("Enter", { isComposing: true }); is("Enter that ends a Korean letter does not pick", !!$("#finder"));
   key("Enter"); await until(() => tab() === "in.md"); is("Enter opens it", [tab(), !!$("#finder"), act().classList.contains("cm-content")], ["in.md", false, true]);
-  LE.run("findFile"); await wait(100); await ask("zzzz"); is("says when nothing is found", $("#found").innerText, "찾는 항목이 없습니다");
+  LE.run("findFile"); await wait(100); await ask("zzzz"); is("says when nothing is found", $("#found").innerText, "Nothing found");
   key("Escape"); is("Escape closes it", [!!$("#finder"), act().classList.contains("cm-content")], [false, true]);
   LE.run("findLang"); await wait(60); await ask("py"); key("Enter"); await wait(60); is("picks a language", $("#lang").value, "python");
   key("1", { code: "Digit1", metaKey: true }); await wait(60); is("⌘1 goes to the first tab", all(".tab")[0].classList.contains("on"));
@@ -139,7 +141,7 @@
   await dock(); is("a refused name does not block the side bar", all(".naming").length, 0); slow.rename = 0;
 
   // Finder results
-  fake.files = { entries: [], err: "없음" }; LE.run("findFile"); await wait(150); is("an error is shown", $("#notice").innerText.includes("찾지 못했습니다: 없음")); key("Escape"); delete fake.files;
+  fake.files = { entries: [], err: "none" }; LE.run("findFile"); await wait(150); is("an error is shown", $("#notice").innerText.includes("search the folder: none")); key("Escape"); delete fake.files;
   const first = async t => { await ask(t); return rows()[0]; };
   LE.run("findFile"); await wait(200); await ask("folders"); is("the path above the folder is not searched", rows(), []); // it is in the name of the temporary folder
   await ask("f1"); key("ArrowDown"); const second = $("#found .row.on").id; act().dispatchEvent(new Event("change")); is("the selection stays when nothing was typed", $("#found .row.on").id, second);

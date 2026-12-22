@@ -81,7 +81,7 @@ func goRestore(paths *C.char) *C.char {
 func goSaveAs(path, body *C.char) *C.char {
 	var p params
 	if err := json.Unmarshal([]byte(C.GoString(body)), &p); err != nil {
-		return C.CString(string(toJSON(result{Err: "잘못된 요청입니다."})))
+		return C.CString(string(toJSON(result{Err: "Invalid request."})))
 	}
 	return C.CString(string(toJSON(app.saveAs(C.GoString(path), p))))
 }

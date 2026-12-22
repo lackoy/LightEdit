@@ -41,11 +41,11 @@
   is("Swift", [await next(), outline()], ["p.swift", ["Foo", ">bar", ">baz"]]);
   is("SQL", [await next(), outline()], ["q.sql", ['"my tbl"', "by_a", "s.v"]]);
   is("JSON with comments", [await next(), outline()], ["r.jsonc", ["a", "b", "d", "e"]]);
-  await next(); is("the title of a missing file", $("#bar h1").title.includes("undefined"), false); is("a missing file is said", $("#sheet").innerText, "파일이 없습니다.");
+  await next(); is("the title of a missing file", $("#bar h1").title.includes("undefined"), false); is("a missing file is said", $("#sheet").innerText, "The file does not exist.");
   let last = performance.now(), stall = 0; const beat = setInterval(() => { stall = Math.max(stall, performance.now() - last); last = performance.now(); }, 10);
-  await next(); await wait(600); is("many keys", [outline().length, $("#outline p").textContent], [600, "항목 23,400개는 표시하지 않음"]);
+  await next(); await wait(600); is("many keys", [outline().length, $("#outline p").textContent], [600, "23,400 more items not shown"]);
   all("#outline .mark")[599].click(); await wait(200); is("a jump far down marks what was clicked", $("#outline .mark[aria-current]").textContent, "k599");
-  const whole = "항목 59,400개는 표시하지 않음", marked = () => $("#outline .mark[aria-current]")?.textContent;
+  const whole = "59,400 more items not shown", marked = () => $("#outline .mark[aria-current]")?.textContent;
   await next(); const early = $("#outline p")?.textContent !== whole; all("#outline .mark")[5].click(); all("#outline .mark")[7].focus();
   for (let i = 0; i < 300 && $("#outline p")?.textContent !== whole; i++) await wait(50);
   is("the outline of a long file grows until it is complete", [early, $("#outline p")?.textContent], [true, whole]);
@@ -58,9 +58,9 @@
   const many = all("#outline .files button").length; LE.opened([{ fid: 1, name: "a.md", dir: $("#bar h1").title.replace(/\/a\.md$/, ""), text: "# 여행 계획\n" }]); await wait(250);
   is("a file given twice is listed once", all("#outline .files button").length, many); await real("/call/ready", { method: "POST", body: "{}" }).then(r => r.json()).then(l => LE.opened(l.filter(f => f.name === "a.md").slice(0, 1))); await wait(300);
   key("ArrowRight", { shiftKey: true }); await wait(100); is("Shift and an arrow stay in the file", $("#bar h1").textContent, "a.md");
-  all("#outline .mark").at(-1).click(); await wait(100); LE.run("selectAll"); is("select all takes the file only", [String(getSelection()).includes("여행 계획"), String(getSelection()).includes("원문")], [true, false]);
+  all("#outline .mark").at(-1).click(); await wait(100); LE.run("selectAll"); is("select all takes the file only", [String(getSelection()).includes("여행 계획"), String(getSelection()).includes("Source")], [true, false]);
   const wasFetch = window.fetch; window.fetch = async (u, o) => { await wait(300); return wasFetch(u, o); };
-  const button = all("#bar button").find(b => b.textContent === "원문"); button.click(); await wait(80); button.click(); await wait(20); button.click(); await wait(600);
+  const button = all("#bar button").find(b => b.textContent === "Source"); button.click(); await wait(80); button.click(); await wait(20); button.click(); await wait(600);
   is("quick clicks end in one state", [button.getAttribute("aria-pressed"), !!$(".cm-editor"), !!$(".md")], ["true", true, false]);
   button.click(); await wait(50); key("ArrowRight"); await wait(150); is("keys work while a page is drawn", $("#bar h1").textContent, "b.go"); LE.run("prev"); await wait(700); window.fetch = wasFetch;
   is("the page may not write", (await wasFetch("/call/save", { method: "POST", body: "{}" })).status, 403);
@@ -69,7 +69,7 @@
   await odd("# One ##\n\n> ## quoted\n\n- # in a list\n"); is("marks of headings are not shown", outline(), ["One", ">quoted", "in a list"]);
   const began = performance.now(); await odd("# a" + " ".repeat(100000) + "b\n\n# c\n"); is("a very long line does not stop the window", [performance.now() - began < 3000, !!$(".cm-editor")], [true, true]);
   window.fetch = async (u, o) => String(u).endsWith("/edit") ? new Response("no") : wasFetch(u, o);
-  LE.run("edit"); await wait(100); is("says when the editor does not open", $("#bar .facts").textContent, "편집기를 열지 못했습니다"); window.fetch = wasFetch;
+  LE.run("edit"); await wait(100); is("says when the editor does not open", $("#bar .facts").textContent, "Could not open the editor"); window.fetch = wasFetch;
   key("KeyE"); key("Escape"); await wait(100); is("E and Escape", asked.slice(-2), ["edit", "quit"]);
   is("asks for nothing that writes", asked.filter(a => !["render", "edit", "quit"].includes(a)), []);
   post({ end: failed });

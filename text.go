@@ -133,7 +133,7 @@ func lintGo(src string) []problem {
 			if len(out) == 100 {
 				break
 			}
-			out = append(out, at(src, e.Pos.Offset, korean(e.Msg)))
+			out = append(out, at(src, e.Pos.Offset, plain(e.Msg)))
 		}
 	}
 	return out
@@ -152,14 +152,14 @@ func lintJSON(src string) []problem {
 		if rest == "" {
 			return []problem{}
 		}
-		return []problem{at(src, len(src)-len(rest), "JSON 값은 하나만 있어야 합니다")}
+		return []problem{at(src, len(src)-len(rest), "JSON can hold only one value")}
 	}
 	var syn *json.SyntaxError
 	if errors.As(err, &syn) {
-		return []problem{at(src, int(syn.Offset)-1, korean(syn.Error()))}
+		return []problem{at(src, int(syn.Offset)-1, plain(syn.Error()))}
 	}
 	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return []problem{at(src, len(strings.TrimRight(src, " \t\r\n")), "파일이 중간에 끝났습니다. 닫는 괄호나 따옴표를 확인하세요")}
+		return []problem{at(src, len(strings.TrimRight(src, " \t\r\n")), "The file ends too early. Check for a missing bracket or quote")}
 	}
 	return []problem{at(src, 0, err.Error())}
 }
@@ -180,35 +180,30 @@ func at(src string, off int, msg string) problem {
 	return problem{Line: strings.Count(head, "\n") + 1, Col: col, Msg: msg}
 }
 
-// Common messages of the Go and JSON parsers. Anything else stays in English.
+// Messages of the Go and JSON parsers that are hard to read. The others stay as they are.
 var messages = []struct {
 	re *regexp.Regexp
 	to string
 }{
-	{regexp.MustCompile(`^missing ',' before newline in .*$`), "줄을 바꾸기 전에 ','나 닫는 괄호가 필요합니다"},
-	{regexp.MustCompile(`^missing ',' in .*$`), "항목 사이에 ','가 필요합니다"},
-	{regexp.MustCompile(`^expected (.+), found newline$`), "줄 끝에 $1 필요"},
-	{regexp.MustCompile(`^expected (.+), found 'EOF'$`), "파일이 끝나기 전에 $1 필요"},
-	{regexp.MustCompile(`^expected (.+), found (.+)$`), "$2 자리에 $1 필요"},
-	{regexp.MustCompile(`^string literal not terminated$`), "문자열을 닫는 따옴표가 없습니다"},
-	{regexp.MustCompile(`^raw string literal not terminated$`), "문자열을 닫는 `가 없습니다"},
-	{regexp.MustCompile(`^comment not terminated$`), "주석을 닫는 */가 없습니다"},
-	{regexp.MustCompile(`^invalid character (.+) looking for beginning of object key string$`), "$1 자리에 큰따옴표로 감싼 이름 필요"},
-	{regexp.MustCompile(`^invalid character (.+) looking for beginning of value$`), "$1 자리에 값 필요"},
-	{regexp.MustCompile(`^invalid character (.+) after object key:value pair$`), "$1 앞에 ','나 '}' 필요"},
-	{regexp.MustCompile(`^invalid character (.+) after object key$`), "$1 앞에 ':' 필요"},
-	{regexp.MustCompile(`^invalid character (.+) after array element$`), "$1 앞에 ','나 ']' 필요"},
-	{regexp.MustCompile(`^unexpected end of JSON input$`), "파일이 중간에 끝났습니다. 닫는 괄호나 따옴표를 확인하세요"},
+	{regexp.MustCompile(`^missing ',' before newline in .*$`), "expected ',' or a closing bracket before the new line"},
+	{regexp.MustCompile(`^missing ',' in .*$`), "expected ',' between items"},
+	{regexp.MustCompile(`^expected (.+), found newline$`), "expected $1 at the end of the line"},
+	{regexp.MustCompile(`^expected (.+), found 'EOF'$`), "expected $1 before the end of the file"},
+	{regexp.MustCompile(`^string literal not terminated$`), "missing closing quote"},
+	{regexp.MustCompile(`^raw string literal not terminated$`), "missing closing `"},
+	{regexp.MustCompile(`^comment not terminated$`), "missing closing */"},
+	{regexp.MustCompile(`^invalid character (.+) looking for beginning of object key string$`), "expected a name in double quotes, found $1"},
+	{regexp.MustCompile(`^invalid character (.+) looking for beginning of value$`), "expected a value, found $1"},
+	{regexp.MustCompile(`^invalid character (.+) after object key:value pair$`), "expected ',' or '}' before $1"},
+	{regexp.MustCompile(`^invalid character (.+) after object key$`), "expected ':' before $1"},
+	{regexp.MustCompile(`^invalid character (.+) after array element$`), "expected ',' or ']' before $1"},
+	{regexp.MustCompile(`^unexpected end of JSON input$`), "The file ends too early. Check for a missing bracket or quote"},
 }
 
-func korean(msg string) string {
+func plain(msg string) string {
 	for _, m := range messages {
 		if m.re.MatchString(msg) {
-			msg = m.re.ReplaceAllString(msg, m.to)
-			for en, ko := range map[string]string{"operand": "값", "expression": "식", "statement": "문장", "declaration": "선언", "type": "타입"} {
-				msg = strings.ReplaceAll(msg, " "+en+" ", " "+ko+" ")
-			}
-			return msg
+			return m.re.ReplaceAllString(msg, m.to)
 		}
 	}
 	return msg

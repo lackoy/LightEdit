@@ -10,7 +10,7 @@ import { LANGS, byId, forName, tooLong } from "./langs.js";
 import { outline } from "./outline.js";
 import { indentColors } from "./indent.js";
 import { iconFor } from "./icons.js";
-import { el, call, style, theme, phrases, renderMath } from "./look.js";
+import { el, call, count, style, theme, phrases, renderMath } from "./look.js";
 
 const files = []; // { fid, name, dir, text, lang, raw }
 let file = null, code = null, page = null, marks = []; // marks: { name, deep, top(), go(), row }
@@ -18,10 +18,10 @@ let here = null, chosen = null; // the marked entry; the one clicked stays marke
 const ROWS = 600; // more entries than this are not drawn
 
 document.body.className = "view";
-const bar = el("header"), name = el("h1"), facts = el("span", "facts"), raw = el("button", "", "원문"), edit = el("button", "", "편집");
+const bar = el("header"), name = el("h1"), facts = el("span", "facts"), raw = el("button", "", "Source"), edit = el("button", "", "Edit");
 const side = el("nav"), main = el("main");
-bar.id = "bar"; side.id = "outline"; main.id = "sheet"; side.setAttribute("aria-label", "목차");
-raw.title = "Markdown 원문 보기 (M)"; edit.title = "편집기로 열기 (E)";
+bar.id = "bar"; side.id = "outline"; main.id = "sheet"; side.setAttribute("aria-label", "Outline");
+raw.title = "Show the Markdown Source (M)"; edit.title = "Open in the Editor (E)";
 bar.append(name, facts, el("div", "grip"), raw, edit);
 const work = el("div"); work.id = "work"; work.append(side, main);
 document.body.replaceChildren(bar, work);
@@ -38,13 +38,13 @@ async function show(f) {
   const markdown = f.lang?.id === "markdown";
   document.title = name.textContent = f.name; name.title = f.dir ? f.dir + "/" + f.name : f.name;
   raw.hidden = !markdown; raw.setAttribute("aria-pressed", String(!!f.raw)); edit.hidden = !!f.err;
-  facts.textContent = f.err ? "" : [f.lang.name, `${f.text.replace(/\n$/, "").split("\n").length.toLocaleString()}줄`, bytes(new Blob([f.text]).size)].join(", ");
+  facts.textContent = f.err ? "" : [f.lang.name, count(f.text.replace(/\n$/, "").split("\n").length, "line"), bytes(new Blob([f.text]).size)].join(", ");
   try {
     if (f.err) problem(f.err);
     else if (markdown && !f.raw) await showPage(f, run);
     else showCode(f, run);
   } catch (e) {
-    if (run === turn) { code?.destroy(); code = null; marks = []; problem("파일을 표시하지 못했습니다: " + (e?.message || e)); }
+    if (run === turn) { code?.destroy(); code = null; marks = []; problem("Could not show the file: " + (e?.message || e)); }
   }
   if (run !== turn) return;
   drawSide();
@@ -93,7 +93,7 @@ async function showPage(f, run) {
   page.querySelectorAll("pre > code[class*=language-]").forEach(b => { try { paint(b); } catch {} }); // without colours it is still readable
   const remote = [...page.querySelectorAll("img[data-src]")];
   if (remote.length) {
-    const b = el("button", "remote", `외부 이미지 ${remote.length}개 불러오기`);
+    const b = el("button", "remote", `Load ${count(remote.length, "remote image")}`);
     b.addEventListener("click", () => { remote.forEach(i => { i.src = i.dataset.src; }); b.remove(); });
     page.prepend(b);
   }
@@ -148,7 +148,7 @@ function drawSide() {
     m.row.addEventListener("click", () => { chosen = m; m.go(); scroller().focus(); markHere(); });
     side.append(m.row);
   }
-  if (marks.length > ROWS) side.append(el("p", "", `항목 ${(marks.length - ROWS).toLocaleString()}개는 표시하지 않음`));
+  if (marks.length > ROWS) side.append(el("p", "", `${count(marks.length - ROWS, "more item")} not shown`));
   side.hidden = !side.childElementCount;
 }
 function markHere() {
@@ -179,7 +179,7 @@ const toggleRaw = async () => { if (file?.lang?.id === "markdown") { file.raw = 
 const step = by => { if (files.length > 1) show(files[(files.indexOf(file) + by + files.length) % files.length]); };
 const commands = {
   close: () => call("quit"), quit: () => call("quit"),
-  edit: () => { if (file && !file.err) call("edit", { fid: file.fid }).catch(() => { facts.textContent = "편집기를 열지 못했습니다"; }); },
+  edit: () => { if (file && !file.err) call("edit", { fid: file.fid }).catch(() => { facts.textContent = "Could not open the editor"; }); },
   selectAll: () => {
     const input = document.activeElement?.closest("input");
     if (input) input.select(); else if (code) { code.focus(); selectAll(code); } else if (page) getSelection().selectAllChildren(page);
@@ -191,9 +191,9 @@ const commands = {
 function opened(list) {
   let first = null;
   for (const f of list || []) {
-    if (f.top) { const folder = { name: f.top.name, err: "폴더입니다. ledit로 여세요." }; files.push(folder); first ||= folder; continue; }
-    const err = f.err || (f.new && "파일이 없습니다.");
-    const one = err ? { name: f.name || "열지 못한 파일", err } : { ...f, lang: f.lang ? byId(f.lang) : forName(f.name) };
+    if (f.top) { const folder = { name: f.top.name, err: "This is a folder. Open it with ledit." }; files.push(folder); first ||= folder; continue; }
+    const err = f.err || (f.new && "The file does not exist.");
+    const one = err ? { name: f.name || "Unopened file", err } : { ...f, lang: f.lang ? byId(f.lang) : forName(f.name) };
     const same = err ? -1 : files.findIndex(x => !x.err && x.name === f.name && x.dir === f.dir); // given twice
     if (same < 0) files.push(one); else files[same] = one;
     if (!first || same >= 0 && !files.includes(first)) first = one;

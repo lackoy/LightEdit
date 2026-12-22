@@ -355,7 +355,7 @@ func TestManageFiles(t *testing.T) {
 	old, gone := trash, ""
 	defer func() { trash = old }()
 	trash = func(p string) error { gone = p; return nil }
-	if q, _, ok := c.trashQuestion(f.ID, 1); !ok || !strings.HasPrefix(q, "a.md") {
+	if q, _, ok := c.trashQuestion(f.ID, 1); !ok || q != "Move “a.md” to the Trash?" {
 		t.Fatal(q)
 	}
 	if c.remove(f.ID); gone != filepath.Join(dir, "new", "a.md") {
@@ -494,7 +494,7 @@ func TestLongKoreanName(t *testing.T) {
 	if r := c.add(params{ID: top, Name: strings.Repeat("가", 100)}); r.Err != "" {
 		t.Fatal(r.Err)
 	}
-	if r := c.add(params{ID: top, Name: strings.Repeat("a", 300)}); r.Err != "이름이 너무 깁니다." {
+	if r := c.add(params{ID: top, Name: strings.Repeat("a", 300)}); r.Err != "The name is too long." {
 		t.Fatal(r.Err)
 	}
 }

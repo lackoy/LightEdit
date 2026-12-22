@@ -136,19 +136,19 @@ type changed struct {
 func badName(name string) string {
 	switch {
 	case name == "" || name == "." || name == "..":
-		return "이름을 입력하세요."
+		return "Enter a name."
 	case strings.ContainsAny(name, "/\x00"):
-		return "이름에 /는 쓸 수 없습니다."
+		return "A name cannot contain /."
 	}
 	return ""
 }
 
 func taken(name string, err error) string {
 	if errors.Is(err, fs.ErrExist) {
-		return name + ": 같은 이름이 이미 있습니다."
+		return name + ": this name is already taken."
 	}
 	if errors.Is(err, syscall.ENAMETOOLONG) {
-		return "이름이 너무 깁니다."
+		return "The name is too long."
 	}
 	return explain(name, err)
 }
@@ -159,7 +159,7 @@ func (c *core) add(p params) changed {
 	defer c.mu.Unlock()
 	parent, ok := c.paths[p.ID]
 	if !ok || !within(parent, c.tops) {
-		return changed{Err: "폴더를 찾을 수 없습니다."}
+		return changed{Err: "The folder was not found."}
 	}
 	if msg := badName(p.Name); msg != "" {
 		return changed{Err: msg}
@@ -197,7 +197,7 @@ func (c *core) rename(p params) changed {
 	defer c.mu.Unlock()
 	from, real, ok := c.entry(p.ID)
 	if !ok {
-		return changed{Err: "파일을 찾을 수 없습니다."}
+		return changed{Err: "The file was not found."}
 	}
 	if msg := badName(p.Name); msg != "" {
 		return changed{Err: msg}
@@ -238,7 +238,7 @@ func (c *core) inside(id int) changed {
 	defer c.mu.Unlock()
 	_, real, ok := c.entry(id)
 	if !ok {
-		return changed{Err: "파일을 찾을 수 없습니다."}
+		return changed{Err: "The file was not found."}
 	}
 	out := changed{ID: id}
 	for fid, f := range c.files {
@@ -257,16 +257,17 @@ func (c *core) trashQuestion(id, unsaved int) (title, detail string, ok bool) {
 	if !ok {
 		return "", "", false
 	}
-	kind := " 파일을"
 	if st, err := os.Lstat(path); err == nil && st.IsDir() {
-		kind, detail = " 폴더를", "폴더 안의 모든 파일도 함께 옮깁니다. "
+		detail = "Everything in the folder moves with it. "
 	}
-	if unsaved > 0 {
-		detail += fmt.Sprintf("저장하지 않은 파일 %d개의 바뀐 내용은 사라집니다.", unsaved)
+	if unsaved == 1 {
+		detail += "Unsaved changes in 1 file will be lost."
+	} else if unsaved > 1 {
+		detail += fmt.Sprintf("Unsaved changes in %d files will be lost.", unsaved)
 	} else {
-		detail += "휴지통에서 되돌릴 수 있습니다."
+		detail += "You can restore it from the Trash."
 	}
-	return filepath.Base(path) + kind + " 휴지통으로 옮길까요?", detail, true
+	return "Move “" + filepath.Base(path) + "” to the Trash?", detail, true
 }
 
 // remove is called by the window after the user agreed, never by the page.
@@ -275,11 +276,11 @@ func (c *core) remove(id int) changed {
 	path, _, ok := c.entry(id)
 	c.mu.Unlock()
 	if !ok {
-		return changed{Err: "파일을 찾을 수 없습니다."}
+		return changed{Err: "The file was not found."}
 	}
 	// This can take long, so other work must not wait for it.
 	if err := trash(path); err != nil {
-		return changed{Err: "휴지통으로 옮기지 못했습니다. " + err.Error()}
+		return changed{Err: "Could not move it to the Trash. " + err.Error()}
 	}
 	return changed{ID: id}
 }

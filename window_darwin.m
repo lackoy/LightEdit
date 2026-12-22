@@ -158,7 +158,7 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
     a.informativeText = args[@"detail"];
     for (NSString *t in args[@"buttons"]) {
       NSButton *btn = [a addButtonWithTitle:t];
-      if ([t isEqual:@"취소"]) btn.keyEquivalent = @"\033";
+      if ([t isEqual:@"Cancel"]) btn.keyEquivalent = @"\033";
     }
     [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
       reply([NSString stringWithFormat:@"%ld", (long)(r - NSAlertFirstButtonReturn)], nil);
@@ -166,13 +166,13 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
   } else if ([m isEqual:@"trash"]) { // asked here, so that no page code can skip the question
     int id = [args[@"id"] intValue];
     char *q = goTrashQuestion(id, [args[@"unsaved"] intValue]);
-    if (!q) { reply(@"{\"err\":\"파일을 찾을 수 없습니다.\"}", nil); return; }
+    if (!q) { reply(@"{\"err\":\"The file was not found.\"}", nil); return; }
     NSArray *text = [NSJSONSerialization JSONObjectWithData:[take(q) dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     NSAlert *a = [NSAlert new];
     a.messageText = text[0];
     a.informativeText = text[1];
-    [a addButtonWithTitle:@"휴지통으로 이동"];
-    [a addButtonWithTitle:@"취소"].keyEquivalent = @"\033";
+    [a addButtonWithTitle:@"Move to Trash"];
+    [a addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
     [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
       if (r != NSAlertFirstButtonReturn) { reply(@"{\"cancel\":true}", nil); return; }
       dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -256,57 +256,57 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
 - (void)buildMenu {
   NSEventModifierFlags cmd = NSEventModifierFlagCommand, shift = cmd | NSEventModifierFlagShift, ctrl = NSEventModifierFlagControl;
   NSMenu *bar = [NSMenu new], *m = [self menu:@"LightEdit" in:bar];
-  [m addItemWithTitle:@"LightEdit 가리기" action:@selector(hide:) keyEquivalent:@"h"];
+  [m addItemWithTitle:@"Hide LightEdit" action:@selector(hide:) keyEquivalent:@"h"];
   [m addItem:NSMenuItem.separatorItem];
-  [m addItemWithTitle:@"LightEdit 종료" action:@selector(terminate:) keyEquivalent:@"q"];
+  [m addItemWithTitle:@"Quit LightEdit" action:@selector(terminate:) keyEquivalent:@"q"];
   if (view) {
-    m = [self menu:@"파일" in:bar];
-    [self add:@"편집기로 열기" run:@"edit" key:@"e" mods:cmd to:m];
-    [self add:@"닫기" run:@"close" key:@"w" mods:cmd to:m];
-    m = [self menu:@"편집" in:bar];
-    [m addItemWithTitle:@"복사" action:@selector(copy:) keyEquivalent:@"c"];
-    [m addItemWithTitle:@"붙여넣기" action:@selector(paste:) keyEquivalent:@"v"]; // for the search field
-    [self add:@"모두 선택" run:@"selectAll" key:@"a" mods:cmd to:m];
-    [self add:@"찾기" run:@"find" key:@"f" mods:cmd to:m];
-    m = [self menu:@"보기" in:bar];
-    [self add:@"글자 크게" run:@"bigger" key:@"=" mods:cmd to:m];
-    [self add:@"글자 작게" run:@"smaller" key:@"-" mods:cmd to:m];
-    [self add:@"원래 크기" run:@"actual" key:@"0" mods:cmd to:m];
+    m = [self menu:@"File" in:bar];
+    [self add:@"Open in Editor" run:@"edit" key:@"e" mods:cmd to:m];
+    [self add:@"Close" run:@"close" key:@"w" mods:cmd to:m];
+    m = [self menu:@"Edit" in:bar];
+    [m addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [m addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"]; // for the search field
+    [self add:@"Select All" run:@"selectAll" key:@"a" mods:cmd to:m];
+    [self add:@"Find" run:@"find" key:@"f" mods:cmd to:m];
+    m = [self menu:@"View" in:bar];
+    [self add:@"Zoom In" run:@"bigger" key:@"=" mods:cmd to:m];
+    [self add:@"Zoom Out" run:@"smaller" key:@"-" mods:cmd to:m];
+    [self add:@"Actual Size" run:@"actual" key:@"0" mods:cmd to:m];
     NSApp.mainMenu = bar;
     return;
   }
-  m = [self menu:@"파일" in:bar];
-  [self add:@"새 파일" run:@"new" key:@"n" mods:cmd to:m];
-  [self add:@"열기…" run:@"open" key:@"o" mods:cmd to:m];
-  [self add:@"파일 찾기…" run:@"findFile" key:@"p" mods:cmd to:m];
+  m = [self menu:@"File" in:bar];
+  [self add:@"New File" run:@"new" key:@"n" mods:cmd to:m];
+  [self add:@"Open…" run:@"open" key:@"o" mods:cmd to:m];
+  [self add:@"Find File…" run:@"findFile" key:@"p" mods:cmd to:m];
   [m addItem:NSMenuItem.separatorItem];
-  [self add:@"저장" run:@"save" key:@"s" mods:cmd to:m];
-  [self add:@"다른 이름으로 저장…" run:@"saveAs" key:@"s" mods:shift to:m];
+  [self add:@"Save" run:@"save" key:@"s" mods:cmd to:m];
+  [self add:@"Save As…" run:@"saveAs" key:@"s" mods:shift to:m];
   [m addItem:NSMenuItem.separatorItem];
-  [self add:@"탭 닫기" run:@"close" key:@"w" mods:cmd to:m];
-  m = [self menu:@"편집" in:bar];
-  [self add:@"실행 취소" run:@"undo" key:@"z" mods:cmd to:m];
-  [self add:@"다시 실행" run:@"redo" key:@"z" mods:shift to:m];
+  [self add:@"Close Tab" run:@"close" key:@"w" mods:cmd to:m];
+  m = [self menu:@"Edit" in:bar];
+  [self add:@"Undo" run:@"undo" key:@"z" mods:cmd to:m];
+  [self add:@"Redo" run:@"redo" key:@"z" mods:shift to:m];
   [m addItem:NSMenuItem.separatorItem];
-  [m addItemWithTitle:@"오려두기" action:@selector(cut:) keyEquivalent:@"x"];
-  [m addItemWithTitle:@"복사" action:@selector(copy:) keyEquivalent:@"c"];
-  [m addItemWithTitle:@"붙여넣기" action:@selector(paste:) keyEquivalent:@"v"];
-  [m addItemWithTitle:@"모두 선택" action:@selector(selectAll:) keyEquivalent:@"a"];
+  [m addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+  [m addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+  [m addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+  [m addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
   [m addItem:NSMenuItem.separatorItem];
-  [self add:@"찾기와 바꾸기" run:@"find" key:@"f" mods:cmd to:m];
-  [self add:@"언어 선택…" run:@"findLang" key:@"l" mods:cmd to:m];
-  m = [self menu:@"보기" in:bar];
-  [self add:@"폴더 보기" run:@"side" key:@"b" mods:cmd to:m];
-  [self add:@"Markdown 미리보기" run:@"preview" key:@"p" mods:shift to:m];
-  [self add:@"화면 나누기" run:@"split" key:@"\\" mods:cmd to:m];
-  [self add:@"다른 쪽 화면으로" run:@"other" key:@"`" mods:ctrl to:m];
+  [self add:@"Find and Replace" run:@"find" key:@"f" mods:cmd to:m];
+  [self add:@"Choose Language…" run:@"findLang" key:@"l" mods:cmd to:m];
+  m = [self menu:@"View" in:bar];
+  [self add:@"Show Folder" run:@"side" key:@"b" mods:cmd to:m];
+  [self add:@"Markdown Preview" run:@"preview" key:@"p" mods:shift to:m];
+  [self add:@"Split View" run:@"split" key:@"\\" mods:cmd to:m];
+  [self add:@"Go to Other Pane" run:@"other" key:@"`" mods:ctrl to:m];
   [m addItem:NSMenuItem.separatorItem];
-  [self add:@"다음 탭" run:@"next" key:@"\t" mods:ctrl to:m];
-  [self add:@"이전 탭" run:@"prev" key:@"\t" mods:ctrl | NSEventModifierFlagShift to:m];
+  [self add:@"Next Tab" run:@"next" key:@"\t" mods:ctrl to:m];
+  [self add:@"Previous Tab" run:@"prev" key:@"\t" mods:ctrl | NSEventModifierFlagShift to:m];
   [m addItem:NSMenuItem.separatorItem];
-  [self add:@"글자 크게" run:@"bigger" key:@"=" mods:cmd to:m];
-  [self add:@"글자 작게" run:@"smaller" key:@"-" mods:cmd to:m];
-  [self add:@"원래 크기" run:@"actual" key:@"0" mods:cmd to:m];
+  [self add:@"Zoom In" run:@"bigger" key:@"=" mods:cmd to:m];
+  [self add:@"Zoom Out" run:@"smaller" key:@"-" mods:cmd to:m];
+  [self add:@"Actual Size" run:@"actual" key:@"0" mods:cmd to:m];
   NSApp.mainMenu = bar;
 }
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
@@ -9,29 +9,29 @@
 </head>
 <body>
 <header id="bar">
-  <div id="tabs" role="tablist" aria-label="열린 파일"></div>
-  <button id="new" title="새 파일 (⌘N)" aria-label="새 파일">+</button>
+  <div id="tabs" role="tablist" aria-label="Open files"></div>
+  <button id="new" title="New File (⌘N)" aria-label="New File">+</button>
   <div class="grip"></div>
-  <button id="side" title="폴더 보기 (⌘B)" aria-pressed="true" aria-controls="tree">폴더</button>
-  <button id="open" title="파일이나 폴더 열기 (⌘O)">열기</button>
-  <button id="save" title="저장 (⌘S)">저장</button>
+  <button id="side" title="Show Folder (⌘B)" aria-pressed="true" aria-controls="tree">Folder</button>
+  <button id="open" title="Open a File or Folder (⌘O)">Open</button>
+  <button id="save" title="Save (⌘S)">Save</button>
   <span class="rule"></span>
-  <button id="preview" title="Markdown 미리보기 (⇧⌘P)" aria-pressed="false">미리보기</button>
-  <button id="split" title="화면 나누기 (⌘\)" aria-pressed="false">나누기</button>
+  <button id="preview" title="Markdown Preview (⇧⌘P)" aria-pressed="false">Preview</button>
+  <button id="split" title="Split View (⌘\)" aria-pressed="false">Split</button>
 </header>
 <div id="work">
-  <nav id="tree" aria-label="폴더"></nav>
+  <nav id="tree" aria-label="Folder"></nav>
   <div id="edge" aria-hidden="true"></div>
   <main id="panes"></main>
 </div>
 <footer id="status">
-  <button id="problems" title="다음 오류로 이동 (F8)"></button>
+  <button id="problems" title="Go to Next Error (F8)"></button>
   <span id="notice" role="status" aria-live="polite"></span>
   <span id="pos"></span>
-  <select id="theme" aria-label="화면 모드">
-    <option value="">시스템 모드</option><option value="light">화이트 모드</option><option value="dark">다크 모드</option>
+  <select id="theme" aria-label="Appearance">
+    <option value="">System</option><option value="light">White</option><option value="dark">Dark</option>
   </select>
-  <select id="lang" title="언어 (⌘L)" aria-label="언어"></select>
+  <select id="lang" title="Language (⌘L)" aria-label="Language"></select>
 </footer>
 <script src="app.js"></script>
 </body>

@@ -17,7 +17,7 @@ Choose the white mode, the dark mode or the system setting at the bottom right. 
 `ledit --default` makes LightEdit open the text files that opened in Xcode, Visual Studio Code or TextEdit until now, and `ledit --undo-default` goes back to the apps used before. Files that opened in any other app stay with that app.
 
 In a Markdown file, type `/` at the start of a line or after a space to insert headings, lists, tables, code blocks, links, images, the date and math.
-`/표 3x4` makes 3 columns and 4 rows, and `/코드 js` picks the language. Tab and Shift-Tab move between table cells. LaTeX goes between `$…$` or on lines between `$$` marks.
+`/table 3x4` makes 3 columns and 4 rows, and `/code js` picks the language. Korean names such as `/표` work too. Tab and Shift-Tab move between table cells. LaTeX goes between `$…$` or on lines between `$$` marks.
 
 `./test.sh` runs all tests. The page tests use a hidden WebKit window.
 

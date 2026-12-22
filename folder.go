@@ -61,10 +61,10 @@ func (c *core) list(id int) listing {
 	tops := slices.Clone(c.tops)
 	c.mu.Unlock()
 	if !ok {
-		return listing{Err: "폴더를 찾을 수 없습니다."}
+		return listing{Err: "The folder was not found."}
 	}
 	if !within(dir, tops) {
-		return listing{Err: "폴더 밖을 가리키는 링크입니다."}
+		return listing{Err: "This link leads out of the folder."}
 	}
 	found, err := os.ReadDir(dir)
 	if err != nil {
@@ -119,7 +119,7 @@ func (c *core) allFiles(id int, picked bool) listing {
 	tops := slices.Clone(c.tops)
 	c.mu.Unlock()
 	if !ok || !within(top, tops) {
-		return listing{Err: "폴더를 찾을 수 없습니다."}
+		return listing{Err: "The folder was not found."}
 	}
 	root, err := os.OpenRoot(top) // a folder that becomes a link meanwhile cannot lead out of it
 	if err != nil {
@@ -128,7 +128,7 @@ func (c *core) allFiles(id int, picked bool) listing {
 	defer root.Close()
 	at, err := os.Lstat(top)
 	if in, err2 := root.Stat("."); err != nil || err2 != nil || !os.SameFile(at, in) {
-		return listing{Err: "폴더를 찾을 수 없습니다."}
+		return listing{Err: "The folder was not found."}
 	}
 	home, _ := os.UserHomeDir()
 	if real, err := filepath.EvalSymlinks(home); err == nil {
@@ -180,10 +180,10 @@ func (c *core) openNode(id int) opened {
 	defer c.mu.Unlock()
 	path, ok := c.paths[id]
 	if !ok {
-		return opened{Err: "파일을 찾을 수 없습니다."}
+		return opened{Err: "The file was not found."}
 	}
 	if st, err := os.Stat(path); err == nil && st.IsDir() {
-		return opened{Err: filepath.Base(path) + ": 이제 폴더입니다. 목록을 새로 고치세요."}
+		return opened{Err: filepath.Base(path) + ": this is a folder now. Refresh the list."}
 	}
 	o := c.load(path)
 	if f := c.files[o.Fid]; f != nil {

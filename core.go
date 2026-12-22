@@ -133,9 +133,9 @@ func explain(path string, err error) string {
 	name := filepath.Base(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return name + ": 파일이나 폴더가 없습니다."
+		return name + ": no such file or folder."
 	case errors.Is(err, fs.ErrPermission):
-		return name + ": 이 파일에 접근할 권한이 없습니다."
+		return name + ": you do not have permission to use this file."
 	}
 	return name + ": " + err.Error()
 }
@@ -244,7 +244,7 @@ func (c *core) openNamed(path string) opened {
 	}
 	dir := filepath.Dir(path)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return opened{Err: dir + ": 폴더가 없습니다."}
+		return opened{Err: dir + ": no such folder."}
 	}
 	return c.create(path)
 }
@@ -266,17 +266,17 @@ func (c *core) load(path string) opened {
 		return opened{Top: c.topFolder(path)}
 	}
 	if !st.Mode().IsRegular() {
-		return opened{Err: name + ": 일반 파일만 열 수 있습니다."}
+		return opened{Err: name + ": only regular files can be opened."}
 	}
 	if st.Size() > maxFile {
-		return opened{Err: name + ": 20MB보다 큰 파일은 열 수 없습니다."}
+		return opened{Err: name + ": files over 20 MB cannot be opened."}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return opened{Err: explain(path, err)}
 	}
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return opened{Err: name + ": UTF-8 텍스트 파일이 아닙니다."}
+		return opened{Err: name + ": not a UTF-8 text file."}
 	}
 	f := &file{path: path, mod: st.ModTime(), size: st.Size()}
 	if bytes.HasPrefix(data, bom) {
@@ -301,7 +301,7 @@ func (c *core) save(p params) result {
 	defer c.mu.Unlock()
 	f := c.files[p.Fid]
 	if f == nil {
-		return result{Err: "열린 파일이 아닙니다."}
+		return result{Err: "This file is not open."}
 	}
 	st, err := os.Stat(f.path)
 	if errors.Is(err, fs.ErrNotExist) && !p.Force && !f.mod.IsZero() {
@@ -325,7 +325,7 @@ func (c *core) saveAs(path string, p params) result {
 		return result{Err: explain(path, err)}
 	}
 	if id := c.byPath(path); id != 0 && id != p.Fid {
-		return result{Err: filepath.Base(path) + ": 다른 탭에 열려 있는 파일입니다. 다른 이름을 쓰거나 그 탭을 먼저 닫으세요."}
+		return result{Err: filepath.Base(path) + ": this file is open in another tab. Use another name or close that tab first."}
 	}
 	f := &file{path: path}
 	if old := c.files[p.Fid]; old != nil {
@@ -391,7 +391,7 @@ func (f *file) write(text string) error {
 	if linked {
 		if err := f.writeInPlace(text); err != nil {
 			keep = true // the only complete copy on disk
-			return fmt.Errorf("저장이 중간에 멈췄습니다. 전체 내용은 %s에 있습니다. (%v)", tmp.Name(), err)
+			return fmt.Errorf("Saving stopped partway. The full text is in %s. (%v)", tmp.Name(), err)
 		}
 		return nil
 	}
@@ -460,7 +460,7 @@ func mayEdit(sinceInput float64, voiceOver bool) bool {
 func (c *core) call(method string, body []byte) any {
 	var p params
 	if err := json.Unmarshal(body, &p); err != nil {
-		return result{Err: "잘못된 요청입니다."}
+		return result{Err: "Invalid request."}
 	}
 	switch method {
 	case "save":
@@ -508,7 +508,7 @@ func (c *core) call(method string, body []byte) any {
 	case "lint":
 		return lint(p.Lang, p.Text)
 	}
-	return result{Err: "알 수 없는 요청입니다: " + method}
+	return result{Err: "Unknown request: " + method}
 }
 
 func toJSON(v any) []byte {

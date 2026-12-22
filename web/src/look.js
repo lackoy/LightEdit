@@ -69,16 +69,16 @@ export const theme = EditorView.theme({
   ".cm-panel.cm-search label": { display: "flex", alignItems: "center", gap: "4px", height: "28px", fontSize: "13px" },
   ".cm-panel.cm-search .cm-textfield[name=replace]": { gridArea: "2 / 1" },
   ".cm-panel.cm-search button[name=replace]": { gridArea: "2 / 2 / auto / span 2", justifySelf: "start" },
-  ".cm-panel.cm-search button[name=replaceAll]": { gridArea: "2 / 2 / auto / span 6", justifySelf: "start", marginLeft: "66px" },
+  ".cm-panel.cm-search button[name=replaceAll]": { gridArea: "2 / 2 / auto / span 6", justifySelf: "start", marginLeft: "76px" },
   ".cm-panel.cm-search [name=close]": { fontSize: "18px", width: "28px", height: "28px", right: "8px", top: "8px" },
   ".cm-textfield": { backgroundColor: "var(--lit)", border: "1px solid var(--line)", borderRadius: "6px", fontSize: "13px", padding: "4px 8px" },
   ".cm-button": { backgroundImage: "none", backgroundColor: "var(--lit)", border: "1px solid var(--line)", borderRadius: "6px", fontSize: "13px", padding: "4px 10px" },
 });
 export const phrases = EditorState.phrases.of({
-  "Find": "찾기", "Replace": "바꾸기", "next": "다음", "previous": "이전", "all": "모두 선택", "match case": "Aa", "regexp": ".*", "by word": "단어",
-  "replace": "바꾸기", "replace all": "모두 바꾸기", "close": "닫기", "current match": "현재 결과", "on line": "줄", "replaced match on line $": "$줄에서 바꿈", "replaced $ matches": "$개 바꿈",
-  "Completions": "자동완성", "Diagnostics": "문법 오류", "No diagnostics": "문법 오류 없음", "Fold line": "접기", "Unfold line": "펼치기", "folded code": "접힌 코드", "unfold": "펼치기",
+  "next": "Next", "previous": "Previous", "all": "Select All", "match case": "Aa", "regexp": ".*", "by word": "Word",
+  "replace": "Replace", "replace all": "Replace All", "close": "Close", "Diagnostics": "Syntax errors", "No diagnostics": "No syntax errors",
 });
+export const count = (n, word) => `${n.toLocaleString("en")} ${word}${n === 1 ? "" : "s"}`;
 
 let mathCache = new Map(); // so typing does not typeset every formula again
 const MACROS = /\\(?:[egx]?def|(?:future)?let|global|long|(?:re|provide)?(?:new)?command|DeclareMathOperator)(?![a-zA-Z])/;
@@ -90,8 +90,8 @@ export function renderMath(root) {
     if (!done) {
       done = el("span");
       // A few short macros can grow into megabytes, so formulas that define any stay as text.
-      try { if (MACROS.test(tex)) throw new Error("사용자 정의 매크로는 지원하지 않습니다"); temml.render(tex, done, { displayMode: display, trust: false, throwOnError: true, errorColor: "#e5534b", maxExpand: 500, maxSize: [20, 200] }); }
-      catch (e) { done.className = "bad"; done.textContent = tex.trim(); done.title = "수식 오류: " + e.message; }
+      try { if (MACROS.test(tex)) throw new Error("custom macros are not supported"); temml.render(tex, done, { displayMode: display, trust: false, throwOnError: true, errorColor: "#e5534b", maxExpand: 500, maxSize: [20, 200] }); }
+      catch (e) { done.className = "bad"; done.textContent = tex.trim(); done.title = "Math error: " + e.message; }
       done.querySelectorAll("[id]").forEach(e => e.removeAttribute("id")); // \\label must not take the ids of the app
     }
     used.set(key, done);
