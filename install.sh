@@ -34,7 +34,7 @@ cat > "$bin/.ledit-new" <<'E'
 #!/bin/sh
 usage="usage: ledit [-w] [--] [file ...]
   -w               wait until the window closes
-  --default        open text files with LightEdit on a double click
+  --default        take over text files from Xcode, VS Code and TextEdit
   --undo-default   go back to the apps used before"
 app="$HOME/.local/share/lightedit/ledit.app/Contents/MacOS/LightEdit"
 main="$HOME/Applications/LightEdit.app/Contents/MacOS/LightEdit"

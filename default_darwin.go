@@ -33,6 +33,10 @@ func goString(c *C.char) string {
 	return C.GoString(c)
 }
 
+// Only types that opened in one of these general editors move to LightEdit. A type
+// that opened in anything else, such as a terminal or an IDE, stays there.
+var replaces = map[string]bool{"Xcode.app": true, "Visual Studio Code.app": true, "TextEdit.app": true}
+
 // defaultApp makes LightEdit open text files on a double click. The apps used
 // before are written down, so undo can bring them back.
 func defaultApp(undo bool) int {
@@ -58,14 +62,22 @@ func defaultApp(undo bool) int {
 		withC(kind, func(c *C.char) { app = goString(C.appFor(c)) })
 		names[kind] = append(names[kind], "."+ext)
 		if undo {
-			if before[kind] != "" {
+			if before[kind] != "" && app == self {
 				todo[kind] = before[kind]
 			}
 			continue
 		}
-		todo[kind] = self
-		if _, known := before[kind]; !known && app != self {
-			before[kind] = app
+		old, known := before[kind]
+		if !known && app != self {
+			old = app
+		}
+		if replaces[filepath.Base(old)] {
+			before[kind] = old
+			if app != self {
+				todo[kind] = self
+			}
+		} else if app == self && old != "" {
+			todo[kind] = old
 		}
 	}
 	if !undo {
@@ -77,6 +89,9 @@ func defaultApp(undo bool) int {
 			fmt.Fprintln(os.Stderr, err) // without the note there is no way back
 			return 1
 		}
+	}
+	if len(todo) > 0 {
+		fmt.Printf("macOS asks about each kind of file (up to %d times). Choose the button that changes the app.\n", len(todo))
 	}
 	done, failed := 0, []string{}
 	for kind, app := range todo {
