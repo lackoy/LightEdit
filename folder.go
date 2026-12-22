@@ -32,7 +32,8 @@ func (c *core) node(path string, dir bool) node {
 		if c.ids == nil {
 			c.ids, c.paths = map[string]int{}, map[int]string{}
 		}
-		id = len(c.ids) + 1
+		c.last++
+		id = c.last
 		c.ids[path], c.paths[id] = id, path
 	}
 	return node{ID: id, Name: filepath.Base(path), Dir: dir}

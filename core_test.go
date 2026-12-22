@@ -315,3 +315,49 @@ func TestFolderList(t *testing.T) {
 		t.Fatal("folder lost after a page crash")
 	}
 }
+
+func TestManageFiles(t *testing.T) {
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	top := c.open(dir).Top.ID
+	sub := c.add(params{ID: top, Name: "sub", Dir: true})
+	f := c.add(params{ID: sub.ID, Name: "a.md"})
+	if sub.Err != "" || f.Err != "" {
+		t.Fatal(sub, f)
+	}
+	for _, name := range []string{"", "..", "x/y", "../x", "sub"} {
+		if c.add(params{ID: top, Name: name}).Err == "" {
+			t.Fatalf("%q accepted", name)
+		}
+	}
+	// A renamed folder takes its open files along.
+	o := c.openNode(f.ID)
+	put(t, filepath.Join(dir, "other"), "keep")
+	if c.rename(params{ID: sub.ID, Name: "other"}).Err == "" {
+		t.Fatal("replaced another file")
+	}
+	if r := c.rename(params{ID: sub.ID, Name: "Sub"}); r.Err != "" {
+		t.Fatal(r.Err)
+	}
+	if r := c.rename(params{ID: sub.ID, Name: "new"}); r.Err != "" {
+		t.Fatal(r.Err)
+	}
+	if r := c.save(params{Fid: o.Fid, Text: "hi"}); r != (result{}) {
+		t.Fatalf("%+v", r)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "new", "a.md")); string(got) != "hi" {
+		t.Fatalf("%q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "other")); string(got) != "keep" {
+		t.Fatalf("%q", got)
+	}
+	old, gone := trash, ""
+	defer func() { trash = old }()
+	trash = func(p string) error { gone = p; return nil }
+	if c.remove(f.ID); gone != filepath.Join(dir, "new", "a.md") {
+		t.Fatal(gone)
+	}
+	if c.remove(999).Err == "" {
+		t.Fatal("unknown number accepted")
+	}
+}

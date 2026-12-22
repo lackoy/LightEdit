@@ -9,6 +9,7 @@ import { tags as t } from "@lezer/highlight";
 import temml from "temml";
 import { LANGS, byId, forName, markdownCommands } from "./langs.js";
 import { tableMove } from "./slash.js";
+import { iconFor, newFile, newFolder } from "./icons.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -578,13 +579,15 @@ async function follow(d) {
     if (folder.id) setTop(folder, false);
   }
 }
+const pathIn = (folder, name) => folder.replace(/\/$/, "") + "/" + name;
 async function branch(id, path, deep) {
   const r = await call("list", { id }), ul = el("ul");
   if (r.err) ul.append(el("p", "", r.err));
   for (const e of r.entries || []) {
     const li = el("li"), b = el("button", "node");
-    b.append(el("span", "", e.name));
-    b.title = e.name; b.path = path.replace(/\/$/, "") + "/" + e.name; b.style.setProperty("--deep", deep);
+    b.append(iconFor(e.name, e.dir, e.dir && unfolded.has(pathIn(path, e.name))), el("span", "", e.name));
+    b.node = e; b.parentId = id; b.parentPath = path;
+    b.title = e.name; b.path = pathIn(path, e.name); b.style.setProperty("--deep", deep);
     li.append(b);
     if (e.dir) {
       const open = unfolded.has(b.path);
@@ -599,17 +602,133 @@ async function branch(id, path, deep) {
 }
 async function drawTree() {
   const box = $("tree"), run = ++drawing;
-  if (!sideOn()) return;
+  if (!sideOn() || naming) return;
   if (!top) { box.replaceChildren(el("p", "", "파일이나 폴더를 열면 여기에 폴더 구조가 보입니다.")); return; }
   const list = await branch(top.id, top.path, 0);
-  if (run !== drawing) return; // a newer one is on its way
-  const name = el("h2", "", top.name), focus = box.contains(document.activeElement) && document.activeElement.path, y = box.scrollTop;
+  if (run !== drawing || naming) return; // a newer one is on its way
+  const head = el("header"), name = el("h2", "", top.name), focus = box.contains(document.activeElement) && document.activeElement.path, y = box.scrollTop;
   name.title = top.path;
-  box.replaceChildren(name, list);
+  head.append(name);
+  for (const [label, icon, dir] of [["새 파일", newFile, false], ["새 폴더", newFolder, true]]) {
+    const b = el("button"); b.title = label; b.setAttribute("aria-label", label); b.append(icon());
+    b.addEventListener("click", () => addNode(top.id, top.path, dir));
+    head.append(b);
+  }
+  box.replaceChildren(head, list);
   box.scrollTop = y;
   if (focus) [...box.querySelectorAll(".node")].find(b => b.path === focus)?.focus();
   markTree();
 }
+// ---------- new, rename, trash ----------
+let naming = false; // a name is being typed, so the tree must stay as it is
+function typeName(put, value, label, done) { // done(name) returns an error text, or nothing when it worked
+  const box = el("div", "naming"), input = el("input");
+  input.value = value; input.setAttribute("aria-label", label); input.spellcheck = false;
+  box.append(input);
+  naming = true;
+  put(box);
+  input.focus();
+  const dot = value.lastIndexOf(".");
+  input.setSelectionRange(0, dot > 0 ? dot : value.length);
+  let over = false, working = false;
+  const end = () => { if (over) return; over = true; naming = false; drawTree(); };
+  input.addEventListener("keydown", async e => {
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229 || working) return; // Enter that only finishes a Korean letter
+    if (e.key === "Escape") { end(); editPane().view.focus(); }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name || name === value) { end(); return; }
+    working = true;
+    const err = await done(name).catch(e => e.message);
+    working = false;
+    if (err) { notice(err); input.classList.add("wrong"); input.focus(); } else end();
+  });
+  input.addEventListener("blur", () => { if (!working) end(); });
+}
+async function addNode(id, path, dir) {
+  if (naming) return;
+  if (path !== top.path) unfolded.add(path);
+  await drawTree();
+  const home = path === top.path ? $("tree") : [...$("tree").querySelectorAll(".node")].find(b => b.path === path)?.parentElement;
+  const list = home?.querySelector("ul");
+  if (!list) return;
+  typeName(box => { const li = el("li"); box.style.setProperty("--deep", list.querySelector(".node")?.style.getPropertyValue("--deep") || (home.querySelector(".node")?.style.getPropertyValue("--deep") ?? -1) - -1); li.append(box); list.prepend(li); box.scrollIntoView({ block: "nearest" }); },
+    "", dir ? "새 폴더 이름" : "새 파일 이름", async name => {
+      const r = await call("create", { id, name, dir });
+      if (r.err) return r.err;
+      if (dir) unfolded.add(pathIn(path, name));
+      else setTimeout(async () => opened(await call("openNode", { id: r.id })));
+    });
+}
+const inPath = (path, folder) => path === folder || !!path?.startsWith(folder + "/");
+function renameNode(b) {
+  if (naming) return;
+  const from = b.path, to = name => pathIn(b.parentPath, name);
+  typeName(box => { box.style.setProperty("--deep", b.style.getPropertyValue("--deep")); b.replaceWith(box); }, b.node.name, "새 이름", async name => {
+    const r = await call("rename", { id: b.node.id, name });
+    if (r.err) return r.err;
+    for (const d of docs) {
+      const at = pathOf(d);
+      if (!inPath(at, from)) continue;
+      const now = to(name) + at.slice(from.length), cut = now.lastIndexOf("/"), old = forName(d.name);
+      d.dir = now.slice(0, cut) || "/"; d.name = now.slice(cut + 1);
+      if (forName(d.name) !== old) setLang(d, forName(d.name));
+    }
+    for (const p of [...unfolded]) if (inPath(p, from)) { unfolded.delete(p); unfolded.add(to(name) + p.slice(from.length)); }
+    render();
+  });
+}
+const trashNode = b => guarded(async () => {
+  const gone = docs.filter(d => inPath(pathOf(d), b.path)), unsaved = gone.filter(isDirty).length;
+  const c = await ask(`${b.node.name}${b.node.dir ? " 폴더를" : " 파일을"} 휴지통으로 옮길까요?`,
+    (b.node.dir ? "폴더 안의 모든 파일도 함께 옮깁니다. " : "") + (unsaved ? `저장하지 않은 파일 ${unsaved}개의 바뀐 내용은 사라집니다.` : "휴지통에서 되돌릴 수 있습니다."), ["휴지통으로 이동", "취소"]);
+  if (c !== 0) return;
+  const r = await call("trash", { id: b.node.id });
+  if (r.err) { await ask("옮기지 못했습니다", r.err, ["확인"]); return; }
+  for (const d of docs.filter(d => gone.includes(d))) {
+    call("draft", { key: d.key, clean: true });
+    clearTimeout(d.draftTimer);
+    docs.splice(docs.indexOf(d), 1);
+    call("close", { fid: d.fid });
+  }
+  if (!docs.length) { untitled = 0; addDoc({}); }
+  for (const p of panes) if (!p.preview && gone.includes(p.doc)) show(p, docs[0]);
+  unfolded.delete(b.path);
+  notice(`${b.node.name} 휴지통으로 옮김`);
+  render(); schedulePreview(0); drawTree();
+});
+function nodeMenu(x, y, b) {
+  closeMenu();
+  const menu = el("div", "menu"), folder = b?.node.dir ? [b.node.id, b.path] : b ? [b.parentId, b.parentPath] : [top.id, top.path];
+  menu.id = "menu"; menu.setAttribute("role", "menu");
+  const add = (label, key, run) => { const i = el("button", "", label); i.setAttribute("role", "menuitem"); if (key) i.append(el("kbd", "", key)); i.addEventListener("click", () => { closeMenu(); run(); }); menu.append(i); };
+  add("새 파일", "", () => addNode(...folder, false));
+  add("새 폴더", "", () => addNode(...folder, true));
+  if (b) { menu.append(el("hr")); add("이름 바꾸기", "F2", () => renameNode(b)); add("휴지통으로 이동", "⌘⌫", () => trashNode(b)); }
+  document.body.append(menu);
+  menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px";
+  menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
+  menu.querySelector("button").focus();
+  menu.addEventListener("keydown", e => {
+    const all = [...menu.querySelectorAll("button")], i = all.indexOf(document.activeElement);
+    if (e.key === "Escape") { closeMenu(); (b || editPane().view).focus(); }
+    else if (e.key === "ArrowDown") all[(i + 1) % all.length].focus();
+    else if (e.key === "ArrowUp") all[(i + all.length - 1) % all.length].focus();
+    else return;
+    e.preventDefault();
+  });
+}
+const closeMenu = () => $("menu")?.remove();
+addEventListener("mousedown", e => { if (!e.target.closest("#menu")) closeMenu(); }, true);
+addEventListener("blur", closeMenu);
+$("tree").addEventListener("contextmenu", e => {
+  if (e.target.closest("input")) return;
+  e.preventDefault();
+  if (top && !naming) nodeMenu(e.clientX, e.clientY, e.target.closest(".node"));
+});
+
 function markTree() {
   const path = pathOf(current());
   for (const b of $("tree").querySelectorAll(".node")) {
@@ -629,7 +748,9 @@ function showSide(on) {
 $("tree").addEventListener("keydown", e => {
   const all = [...$("tree").querySelectorAll(".node")], b = e.target.closest(".node"), fold = b?.getAttribute("aria-expanded");
   if (!b) return;
-  if (e.key === "ArrowDown") all[all.indexOf(b) + 1]?.focus();
+  if (e.key === "F2") renameNode(b);
+  else if (e.key === "Backspace" && e.metaKey) trashNode(b);
+  else if (e.key === "ArrowDown") all[all.indexOf(b) + 1]?.focus();
   else if (e.key === "ArrowUp") all[all.indexOf(b) - 1]?.focus();
   else if (e.key === "ArrowRight" && fold === "false" || e.key === "ArrowLeft" && fold === "true") b.click();
   else if (e.key === "ArrowLeft") b.closest("ul").parentElement.querySelector(".node")?.focus();

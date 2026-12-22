@@ -86,6 +86,7 @@ type result struct {
 type params struct {
 	Fid   int    `json:"fid"`
 	ID    int    `json:"id"`
+	Dir   bool   `json:"dir"`
 	Text  string `json:"text"`
 	Lang  string `json:"lang"`
 	Force bool   `json:"force"`
@@ -429,6 +430,12 @@ func (c *core) call(method string, body []byte) any {
 		return node{}
 	case "list":
 		return c.list(p.ID)
+	case "create":
+		return c.add(p)
+	case "rename":
+		return c.rename(p)
+	case "trash":
+		return c.remove(p.ID)
 	case "openNode":
 		return []opened{c.openNode(p.ID)}
 	case "restored":

@@ -4,7 +4,7 @@ A small macOS editor for code and Markdown. Build it with `./build.sh` (Go, Node
 
 `./install.sh` also adds the `ledit` command. `ledit notes.md` opens one window over the current screen and saves to that file. A name that does not exist yet is created on the first save. `ledit -w` waits until the window closes, for example as `git config core.editor "ledit -w"`.
 
-The side bar shows the folder of the open file. Open a folder with `⌘O`, by dropping it on the window, or with `ledit folder`. `⌘B` hides the side bar.
+The side bar shows the folder of the open file. Open a folder with `⌘O`, by dropping it on the window, or with `ledit folder`. `⌘B` hides the side bar. Right-click in it to make a file or folder, rename (`F2`), or move to the Trash (`⌘⌫`).
 
 Choose the white mode, the dark mode or the system setting at the bottom right. The choice is remembered.
 
