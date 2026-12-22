@@ -4,6 +4,8 @@ A small macOS editor for code and Markdown. Build it with `./build.sh` (Go, Node
 
 `./install.sh` also adds the `ledit` command. `ledit notes.md` opens one window over the current screen and saves to that file. A name that does not exist yet is created on the first save. `ledit -w` waits until the window closes, for example as `git config core.editor "ledit -w"`.
 
+Choose the white mode, the dark mode or the system setting at the bottom right. The choice is remembered.
+
 `ledit --default` makes LightEdit open the text files that opened in Xcode, Visual Studio Code or TextEdit until now, and `ledit --undo-default` goes back to the apps used before. Files that opened in any other app stay with that app.
 
 In a Markdown file, type `/` at the start of a line or after a space to insert headings, lists, tables, code blocks, links, images, the date and math.

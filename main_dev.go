@@ -35,7 +35,7 @@ func main() {
 				list = append(list, app.openNamed(a))
 			}
 			w.Write(toJSON(list))
-		case "grab":
+		case "grab", "theme":
 			w.Write([]byte("{}"))
 		case "confirm":
 			w.Write([]byte("1"))

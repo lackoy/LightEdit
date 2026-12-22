@@ -79,7 +79,7 @@ const theme = EditorView.theme({
   ".cm-gutter-lint .cm-gutterElement": { padding: "0", display: "flex", alignItems: "center" },
   ".cm-lint-marker": { width: "8px", height: "8px" },
   ".cm-lint-marker-error": { content: "normal", backgroundColor: "var(--bad)", borderRadius: "50%" },
-  ".cm-tooltip": { backgroundColor: "var(--lit)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: "8px", overflow: "hidden", boxShadow: "0 6px 20px rgb(10 20 50 / .18)" },
+  ".cm-tooltip": { backgroundColor: "var(--lit)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: "8px", overflow: "hidden", boxShadow: "0 6px 20px rgb(0 0 0 / .2)" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--ui)", minWidth: "min(290px, 95vw)", maxWidth: "min(340px, 95vw)", maxHeight: "min(440px, 60vh)", padding: "4px" },
   ".cm-tooltip-autocomplete > ul > li": { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "16px", padding: "4px 8px !important", lineHeight: "1.4", borderRadius: "5px" },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "color-mix(in srgb, var(--lamp) 28%, var(--lit)) !important", color: "var(--ink) !important" },
@@ -584,6 +584,8 @@ $("bar").addEventListener("mousedown", e => {
 for (const id of ["new", "open", "save", "preview", "split"]) $(id).addEventListener("click", commands[id]);
 $("problems").addEventListener("click", () => { const v = editPane().view; v.focus(); nextDiagnostic(v); });
 for (const l of LANGS) { const o = el("option", "", l.name); o.value = l.id; $("lang").append(o); }
+call("theme", {}).then(r => { $("theme").value = r.mode || ""; });
+$("theme").addEventListener("change", e => { call("theme", { mode: e.target.value }); editPane().view.focus(); });
 $("lang").addEventListener("change", e => { setLang(current(), byId(e.target.value)); editPane().view.focus(); });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { if (e.dataTransfer?.files.length) e.preventDefault(); });

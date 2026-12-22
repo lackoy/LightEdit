@@ -21,6 +21,17 @@ void addPending(const char *path) {
   [pending addObject:[NSString stringWithUTF8String:path]];
 }
 
+// The normal app and ledit are two apps, so the choice is kept in a place both can read.
+static NSString *theme(NSString *set) {
+  NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:@"local.lightedit.shared"];
+  if (set) [d setObject:set forKey:@"theme"];
+  NSString *mode = [d stringForKey:@"theme"] ?: @"";
+  // No name follows the system. The page follows through prefers-color-scheme.
+  NSApp.appearance = [mode isEqual:@"dark"] ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]
+    : [mode isEqual:@"light"] ? [NSAppearance appearanceNamed:NSAppearanceNameAqua] : nil;
+  return mode;
+}
+
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler>
 @property NSWindow *window;
 @property WKWebView *web;
@@ -99,6 +110,8 @@ void addPending(const char *path) {
       else if (![act isEqual:@"None"]) [self.window performZoom:nil];
     } else if (press && (NSEvent.pressedMouseButtons & 1)) [self.window performWindowDragWithEvent:press];
     reply(@"{}", nil);
+  } else if ([m isEqual:@"theme"]) {
+    reply(json(@{@"mode": theme(args[@"mode"])}), nil);
   } else if ([m isEqual:@"dirty"]) {
     self.dirty = [args[@"on"] boolValue];
     reply(@"{}", nil);
@@ -281,6 +294,7 @@ void runApp(void) {
     static App *app;
     app = [App new];
     [NSApplication sharedApplication];
+    theme(nil); // before the window appears, so it never flashes in the other mode
     // Go reads the arguments itself.
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen" : @"NO"}];
     NSApp.activationPolicy = here ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular;

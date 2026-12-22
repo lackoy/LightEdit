@@ -1,20 +1,21 @@
 /* The pane you are typing in is lit; the other one sits in shade. */
 :root {
   color-scheme: light dark;
-  --lit: #ffffff; --shade: #e7ecf4; --bar: #d9e0ec; --line: #cbd3e1;
-  --ink: #1b2436; --soft: #56627a; --lamp: #ffd23f; --link: #1f54d6; --bad: #c4283b;
-  --select: #ffe99a; --row: #f5f7fb; --code: #eef1f7;
-  --kw: #7a2fb5; --str: #1c7a4a; --num: #b04a00; --fn: #1f54d6; --type: #0b7285; --com: #5a667d;
+  /* Soft white and soft black: pure #fff and #000 glare or make letters bleed. */
+  --lit: #fafafa; --shade: #efefef; --bar: #e4e4e4; --line: #cdcdcd;
+  --ink: #262626; --soft: #575757; --lamp: #ffd23f; --link: #1f54d6; --bad: #c4283b;
+  --select: #ffe99a; --row: #f0f0f0; --code: #efefef;
+  --kw: #7a2fb5; --str: #1a7345; --num: #a84600; --fn: #1f54d6; --type: #0b6b7c; --com: #626262;
   --mono: ui-monospace, "SF Mono", Menlo, "Apple SD Gothic Neo", monospace;
   --ui: -apple-system, "Apple SD Gothic Neo", sans-serif;
   --size: 14px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --lit: #273044; --shade: #161c28; --bar: #0f141d; --line: #3a465e;
-    --ink: #e8edf7; --soft: #a3b0c8; --lamp: #ffd23f; --link: #8fb4ff; --bad: #ff8b96;
-    --select: #5e5530; --row: #2d374d; --code: #1d2433;
-    --kw: #d3a4ff; --str: #8fdcae; --num: #ffb77a; --fn: #8fb4ff; --type: #7fd6e3; --com: #93a0b8;
+    --lit: #1e1e1e; --shade: #171717; --bar: #111111; --line: #3b3b3b;
+    --ink: #dadada; --soft: #a3a3a3; --lamp: #ffd23f; --link: #8fb4ff; --bad: #ff8b96;
+    --select: #3d3820; --row: #292929; --code: #2a2a2a;
+    --kw: #cfa6f5; --str: #93d1aa; --num: #f0b27e; --fn: #94b6f7; --type: #85cdd8; --com: #a0a0a0;
   }
 }
 * { box-sizing: border-box; }
@@ -41,7 +42,7 @@ button:hover, select:hover { background: color-mix(in srgb, var(--ink) 9%, trans
 #new { font-size: 18px; width: 28px; padding: 0; flex: none; }
 .grip { flex: 1; align-self: stretch; min-width: 48px; } /* always leaves room to grab the window */
 #bar > button { flex: none; }
-button[aria-pressed="true"] { background: var(--lamp); color: #1b2436; }
+button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 
 .rule { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--line); }
 #save.idle { opacity: .55; }
@@ -68,8 +69,8 @@ button[aria-pressed="true"] { background: var(--lamp); color: #1b2436; }
 #problems.bad { color: var(--bad); font-weight: 600; }
 #notice { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 #pos { font-variant-numeric: tabular-nums; white-space: nowrap; }
-#lang { height: 24px; padding: 0 20px 0 6px; field-sizing: content; }
-#lang option { color: #1b2436; background: #fff; }
+#lang, #theme { height: 24px; padding: 0 20px 0 6px; field-sizing: content; }
+#status option { color: #262626; background: #fff; }
 
 .cm-editor { height: 100%; font-size: var(--size); }
 .md { height: 100%; overflow: auto; padding: 12px 24px 40vh; font: 16px/1.7 var(--ui); user-select: text; -webkit-user-select: text; cursor: auto; overflow-wrap: break-word; }
