@@ -498,3 +498,52 @@ func TestLongKoreanName(t *testing.T) {
 		t.Fatal(r.Err)
 	}
 }
+
+func TestHardLinksKeepTheirName(t *testing.T) {
+	c := newCore()
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	nfd := "\u1112\u1161\u11ab.md"
+	p := put(t, filepath.Join(dir, nfd), "1")
+	for i := range 6 {
+		os.Link(p, filepath.Join(dir, fmt.Sprintf("copy%d.md", i)))
+	}
+	if o := c.open(filepath.Join(dir, "한.md")); o.Name != nfd {
+		t.Fatalf("%q %s", o.Name, o.Err)
+	}
+}
+
+func TestLinkedFileShowsNoPictures(t *testing.T) {
+	c := newCore()
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	os.MkdirAll(filepath.Join(base, "shown"), 0o755)
+	os.MkdirAll(filepath.Join(base, "out"), 0o755)
+	target := put(t, filepath.Join(base, "out", "k.md"), "x")
+	put(t, filepath.Join(base, "out", "p.png"), "picture")
+	os.Symlink("../out/k.md", filepath.Join(base, "shown", "l.md"))
+	o := c.openNode(find(t, c, c.open(filepath.Join(base, "shown")).Top.ID, "l.md"))
+	picture := fmt.Sprintf("/local/%d/p.png", o.Fid)
+	if _, _, err := c.serve(picture); err == nil {
+		t.Fatal("picture outside the folder served")
+	}
+	c.open(target) // now the user opens it directly
+	if _, _, err := c.serve(picture); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTrashDoesNotHoldTheLock(t *testing.T) {
+	c := newCore()
+	top := c.open(t.TempDir()).Top.ID
+	f := c.add(params{ID: top, Name: "a"})
+	old := trash
+	defer func() { trash = old }()
+	trash = func(string) error {
+		if !c.mu.TryLock() {
+			t.Error("saving would have to wait")
+		} else {
+			c.mu.Unlock()
+		}
+		return nil
+	}
+	c.remove(f.ID)
+}

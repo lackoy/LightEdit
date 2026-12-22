@@ -487,6 +487,7 @@ function opened(list) {
   follow(last);
   const blank = docs.find(d => !d.fid && d !== last && !d.views.length && !text(d).length && !isDirty(d));
   if (blank) { docs.splice(docs.indexOf(blank), 1); untitled = 0; renderTabs(); }
+  return last;
 }
 // Keeps a copy of unsaved text outside the page, in case the page process dies.
 function queueDraft(d) {
@@ -518,7 +519,7 @@ async function save(d, as) {
   d.saved = doc;
   if (r.fid) {
     const renamed = r.name !== d.name;
-    Object.assign(d, { fid: r.fid, name: r.name, dir: r.dir });
+    Object.assign(d, { fid: r.fid, name: r.name, dir: r.dir, via: null });
     if (renamed && forName(r.name) !== d.lang) setLang(d, forName(r.name));
   }
   notice(`${d.name} 저장됨`);
@@ -561,7 +562,9 @@ let top = null, drawing = 0; // { id, name, path, picked }
 const unfolded = new Set(); // paths
 let wantFocus = null, marked = null; // paths
 const nodes = () => [...$("tree").querySelectorAll(".node")];
-const focusNode = path => nodes().find(b => b.path === path)?.focus();
+const focusNode = (path, how) => { const b = nodes().find(b => b.path === path); b?.focus(how); return !!b; };
+// An entry opened through a link has another path than its file.
+const shown = d => d.via || pathOf(d);
 const sideOn = () => !document.body.classList.contains("noside");
 const pathOf = d => d.fid ? d.dir.replace(/\/$/, "") + "/" + d.name : null;
 
@@ -599,7 +602,8 @@ async function branch(id, path, deep) {
       b.addEventListener("click", () => { b.focus(); if (!unfolded.delete(b.path)) unfolded.add(b.path); drawTree(); });
       if (open) li.append(await branch(e.id, b.path, deep + 1));
     } else b.addEventListener("click", ev => guarded(async () => {
-      opened(await call("openNode", { id: e.id }));
+      const d = opened(await call("openNode", { id: e.id }));
+      if (d) { d.via = b.path; markTree(); }
       if (ev.detail === 1) focusNode(b.path); // one click keeps the keys in the tree; Enter and a double click go to the text
     }));
     ul.append(li);
@@ -616,7 +620,8 @@ async function redraw() {
   if (!top) { box.replaceChildren(el("p", "", "파일이나 폴더를 열면 여기에 폴더 구조가 보입니다.")); return; }
   const list = await branch(top.id, top.path, 0);
   if (run !== drawing || naming) return; // a newer one is on its way
-  const head = el("header"), name = el("h2", "", top.name), focus = wantFocus || box.contains(document.activeElement) && document.activeElement.path, y = box.scrollTop;
+  const head = el("header"), name = el("h2", "", top.name), at = document.activeElement, free = at === document.body || box.contains(at), // else the user has moved on to the text
+    want = free && wantFocus, stay = free && at.path, y = box.scrollTop;
   name.title = top.path;
   head.append(name);
   for (const [label, icon, dir] of [["새 파일", newFile, false], ["새 폴더", newFolder, true]]) {
@@ -627,7 +632,8 @@ async function redraw() {
   box.replaceChildren(head, list);
   box.scrollTop = y;
   wantFocus = null;
-  if (focus) focusNode(focus);
+  if (want) { if (!focusNode(want)) editPane().view.focus(); }
+  else if (stay) focusNode(stay, { preventScroll: true });
   markTree();
 }
 // ---------- new, rename, trash ----------
@@ -659,10 +665,13 @@ function typeName(put, value, label, done, back, after) { // done(name) returns 
   });
   input.addEventListener("blur", () => { if (!working) end(); });
 }
+let adding = false;
 async function addNode(id, path, dir) {
-  if (naming) return;
+  if (naming || adding) return;
+  adding = true;
   if (path !== top.path) unfolded.add(path);
   await drawTree();
+  adding = false;
   const home = path === top.path ? $("tree") : [...$("tree").querySelectorAll(".node")].find(b => b.path === path)?.parentElement;
   const list = home?.querySelector("ul");
   if (!list) return;
@@ -689,6 +698,7 @@ function renameNode(b) {
       d.dir = m.dir; d.name = m.name;
       if (forName(d.name) !== old) setLang(d, forName(d.name));
     }
+    for (const d of docs) if (inPath(d.via, from)) d.via = to(name) + d.via.slice(from.length);
     for (const p of [...unfolded]) if (inPath(p, from)) { unfolded.delete(p); unfolded.add(to(name) + p.slice(from.length)); }
     render();
   }, from, to);
@@ -697,6 +707,8 @@ const trashNode = b => guarded(async () => {
   const has = await call("inside", { id: b.node.id });
   if (has.err) { notice(has.err); drawTree(); return; }
   const gone = docs.filter(d => has.fids?.includes(d.fid)), before = new Map(gone.map(d => [d, text(d)]));
+  const all = nodes(), at = all.findIndex(n => n.path === b.path); // while the entry is still there
+  const next = (all.slice(at + 1).find(n => !inPath(n.path, b.path)) || all[at - 1])?.path;
   const r = await call("trash", { id: b.node.id, unsaved: gone.filter(isDirty).length });
   if (r.cancel) { focusNode(b.path); return; }
   if (r.err) { await ask("옮기지 못했습니다", r.err, ["확인"]); return; }
@@ -705,7 +717,7 @@ const trashNode = b => guarded(async () => {
     if (!docs.includes(d)) continue;
     call("close", { fid: d.fid });
     if (!text(d).eq(before.get(d))) { // typed while the file was on its way
-      Object.assign(d, { fid: 0, dir: "", saved: Text.empty });
+      Object.assign(d, { fid: 0, dir: "", saved: Text.empty, via: null });
       sendDraft(d);
       kept++;
       continue;
@@ -718,8 +730,7 @@ const trashNode = b => guarded(async () => {
   for (const p of panes) if (!p.preview && !docs.includes(p.doc)) show(p, docs[0]);
   unfolded.delete(b.path);
   notice(kept ? `${b.node.name} 휴지통으로 옮김. 그동안 입력한 내용은 새 문서로 남겨 둠` : `${b.node.name} 휴지통으로 옮김`);
-  const all = nodes(), at = all.findIndex(n => n.path === b.path);
-  wantFocus = (all.slice(at + 1).find(n => !inPath(n.path, b.path)) || all[at - 1])?.path;
+  wantFocus = next || top.path; // the top has no entry, so that means the text
   render(); schedulePreview(0); drawTree();
 });
 function nodeMenu(x, y, b) {
@@ -753,7 +764,7 @@ $("tree").addEventListener("contextmenu", e => {
 });
 
 function markTree() {
-  const path = pathOf(current()), fresh = path !== marked;
+  const path = shown(current()), fresh = path !== marked;
   for (const b of $("tree").querySelectorAll(".node")) {
     const on = b.path === path;
     if (on && fresh) { b.scrollIntoView({ block: "nearest" }); marked = path; } // otherwise leave the scroll position alone
@@ -772,7 +783,7 @@ $("tree").addEventListener("keydown", e => {
   const all = [...$("tree").querySelectorAll(".node")], b = e.target.closest(".node"), fold = b?.getAttribute("aria-expanded");
   if (!b) return;
   if ((e.key.length === 1 && e.key !== " " || e.keyCode === 229) && !e.metaKey && !e.ctrlKey) { // typing belongs in the text
-    if (pathOf(current()) === b.path) editPane().view.focus();
+    if (shown(current()) === b.path) editPane().view.focus();
     return;
   }
   if (e.key === "F2") renameNode(b);
@@ -798,7 +809,20 @@ function zoom(to) {
   panes.forEach(p => p.view?.requestMeasure());
 }
 
-const inField = () => document.activeElement?.tagName === "INPUT"; // a name or the search field
+// WebKit keeps one undo history for the whole page, the text included. So the name
+// and search fields have their own, and undo in a field never reaches the text.
+const fields = new WeakMap();
+const field = e => e?.matches?.("input:not([type=checkbox])") ? e : null;
+addEventListener("focusin", e => { const f = field(e.target); if (f && fields.get(f)?.now !== f.value) fields.set(f, { past: [], next: [], now: f.value }); });
+addEventListener("input", e => { const h = fields.get(e.target); if (h) { h.past.push(h.now); h.next = []; h.now = e.target.value; } }, true);
+function undoField(f, from, to) {
+  const h = fields.get(f);
+  if (!h?.[from].length) return;
+  h[to].push(h.now);
+  f.value = h.now = h[from].pop();
+  f.dispatchEvent(new Event("change", { bubbles: true })); // the search panel listens to this
+}
+const undoIn = (from, to, run) => () => { const f = field(document.activeElement); if (f) undoField(f, from, to); else run(current().views[0]); };
 const commands = {
   new: () => openInPane(addDoc({})),
   open: () => guarded(async () => opened(await call("openDialog"))),
@@ -806,8 +830,8 @@ const commands = {
   saveAs: () => guarded(() => save(current(), true)),
   close: () => closeDoc(current()),
   quit,
-  undo: () => inField() ? document.execCommand("undo") : undo(current().views[0]),
-  redo: () => inField() ? document.execCommand("redo") : redo(current().views[0]),
+  undo: undoIn("past", "next", undo),
+  redo: undoIn("next", "past", redo),
   find: () => openSearchPanel(editPane().view),
   preview: () => setSecond("preview"),
   split: () => setSecond("edit"),

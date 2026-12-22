@@ -11,7 +11,7 @@ import (
 const maxEntries = 2000
 
 // node is a file or folder in the side bar. As with open files, the page knows
-// only the number, so it can reach nothing outside the folders shown to it.
+// only the number. Links that lead out of the folder open one file at most.
 type node struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`

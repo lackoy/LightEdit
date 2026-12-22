@@ -4,7 +4,8 @@
 // rendering and syntax checks. The page never names a path. It only knows numbers
 // handed out here: for files the user opened, and for what is in the folders of
 // the side bar. That is the folder the user opened, or the one an opened file is
-// in. Links that lead out of those folders open a single file, never a folder.
+// in. A link that leads out of those folders opens a single file, never a folder
+// or the pictures next to the file. Pictures next to other open files are served.
 package main
 
 import (
@@ -213,7 +214,20 @@ func (c *core) create(path string) opened {
 func (c *core) open(path string) opened {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.load(path)
+	return c.trust(c.load(path))
+}
+
+// trust is for files the user opened directly. That also counts for the same file
+// opened earlier through a link.
+func (c *core) trust(o opened) opened {
+	if n := c.files[o.Fid]; n != nil {
+		for _, f := range c.files {
+			if f.path == n.path {
+				f.linked = false
+			}
+		}
+	}
+	return o
 }
 
 // openNamed is for names typed in a terminal: like vi, a name that does not
@@ -226,7 +240,7 @@ func (c *core) openNamed(path string) opened {
 		return opened{Err: explain(path, err)}
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-		return c.load(path)
+		return c.trust(c.load(path))
 	}
 	dir := filepath.Dir(path)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
@@ -491,6 +505,11 @@ func (c *core) serve(path string) ([]byte, string, error) {
 		num, rel, _ := strings.Cut(rest, "/")
 		fid, _ := strconv.Atoi(num)
 		dir := c.dir(fid)
+		c.mu.Lock()
+		if f := c.files[fid]; f != nil && f.linked {
+			dir = "" // the link shows this one file, not what lies next to it
+		}
+		c.mu.Unlock()
 		ext := strings.ToLower(filepath.Ext(rel))
 		if dir == "" || !imageExt[ext] {
 			return nil, "", fs.ErrNotExist

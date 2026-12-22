@@ -18,6 +18,7 @@ static char *diskPath(const char *dir) {
   return r < 0 ? NULL : strdup(out);
 }
 char *moveToTrash(const char *path);
+int sameName(const char *a, const char *b);
 */
 import "C"
 
@@ -88,16 +89,22 @@ func spelled(path string) string {
 	if slices.Contains(names, name) {
 		return filepath.Join(dir, name)
 	}
-	found := ""
+	found := name
 	for _, n := range names {
-		if s, err := os.Lstat(filepath.Join(dir, n)); err == nil && os.SameFile(s, st) && (found == "" || strings.EqualFold(n, name)) {
+		if s, err := os.Lstat(filepath.Join(dir, n)); err == nil && os.SameFile(s, st) && sameName(n, name) {
 			found = n
 		}
 	}
-	if found == "" {
-		found = name
-	}
 	return filepath.Join(dir, found)
+}
+
+// sameName ignores case and how accents and Korean letters are stored. Hard links
+// share a file but not a name.
+func sameName(a, b string) bool {
+	x, y := C.CString(a), C.CString(b)
+	defer C.free(unsafe.Pointer(x))
+	defer C.free(unsafe.Pointer(y))
+	return C.sameName(x, y) == 1
 }
 
 // diskPath asks the system for the path of a folder.

@@ -9,3 +9,10 @@ char *moveToTrash(const char *path) {
     return strdup(e.localizedDescription.UTF8String ?: "?");
   }
 }
+
+int sameName(const char *a, const char *b) {
+  @autoreleasepool {
+    NSString *x = [NSString stringWithUTF8String:a], *y = [NSString stringWithUTF8String:b];
+    return x && y && [x compare:y options:NSCaseInsensitiveSearch] == NSOrderedSame;
+  }
+}

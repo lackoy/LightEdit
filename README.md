@@ -13,6 +13,8 @@ Choose the white mode, the dark mode or the system setting at the bottom right. 
 In a Markdown file, type `/` at the start of a line or after a space to insert headings, lists, tables, code blocks, links, images, the date and math.
 `/표 3x4` makes 3 columns and 4 rows, and `/코드 js` picks the language. Tab and Shift-Tab move between table cells. LaTeX goes between `$…$` or on lines between `$$` marks.
 
+`./test.sh` runs all tests. The page tests use a hidden WebKit window.
+
 Known limits:
 
 - Syntax checks cover Go, JSON, JavaScript, TypeScript, Python, HTML, CSS, YAML, XML, Java, C, C++, Rust, PHP and SQL. Other languages are only coloured.

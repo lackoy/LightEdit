@@ -10,9 +10,22 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"time"
 )
 
 func main() {
+	// Never the real Trash, and slow enough to see what happens meanwhile.
+	bin, err := os.MkdirTemp("", "lightedit-trash-")
+	if err != nil {
+		log.Fatal(err)
+	}
+	trash = func(path string) error {
+		time.Sleep(400 * time.Millisecond)
+		err := os.Rename(path, filepath.Join(bin, filepath.Base(path)))
+		time.Sleep(200 * time.Millisecond) // the page can see it gone before the answer comes
+		return err
+	}
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		data, kind, err := app.serve(r.URL.Path)
 		if err != nil {

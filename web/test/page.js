@@ -1,0 +1,88 @@
+// Page tests, run by test.sh against the folder it makes.
+(async () => {
+  const post = m => webkit.messageHandlers.m.postMessage(m), wait = ms => new Promise(r => setTimeout(r, ms));
+  let failed = 0;
+  const is = (what, got, want = true) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) failed++; post({ log: (ok ? "ok    " : "FAIL  ") + what + (ok ? "" : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`) }); };
+  onerror = (m, f, l) => { failed++; post({ log: "FAIL  error in the page: " + m + " " + l }); };
+  onunhandledrejection = e => { failed++; post({ log: "FAIL  " + e.reason }); post({ end: failed }); };
+
+  const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)], act = () => document.activeElement;
+  const until = async f => { for (let i = 0; i < 150 && !f(); i++) await wait(20); await wait(60); }; // at most three seconds
+  const node = name => all(".node").find(b => b.title === name), tree = $("#tree");
+  const tab = () => { const t = $(".tab.on"); return t.firstChild.textContent + (t.classList.contains("dirty") ? "*" : ""); };
+  const text = () => all(".pane.lit .cm-line").map(l => l.innerText.replace(/\n/g, "")).join("\n");
+  const key = (k, o = {}) => act().dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, keyCode: { Tab: 9, Enter: 13, ArrowDown: 40 }[k] || 0, bubbles: true, cancelable: true, ...o }));
+  const type = async t => { for (const c of t) { document.execCommand("insertText", false, c); await wait(8); } await wait(120); };
+  const click = async (name, detail = 1) => { node(name).dispatchEvent(new MouseEvent("click", { detail, bubbles: true })); if (node(name).hasAttribute("aria-expanded")) await wait(250); else await until(() => tab().startsWith(name)); };
+  const menu = name => node(name).dispatchEvent(new MouseEvent("contextmenu", { clientX: 60, clientY: 200, bubbles: true, cancelable: true }));
+  const pick = async label => { all("#menu button").find(b => b.innerText.startsWith(label)).click(); await wait(250); };
+  const back = async () => { dispatchEvent(new Event("focus")); await wait(250); }; // as when the window becomes active
+  const editor = () => $(".pane.lit .cm-content").focus();
+  await wait(600);
+
+  // Tree
+  is("odd file names do not break the tree", !!node("x.constructor") && !!node("y.__proto__"));
+  await click("f001.md");
+  is("a click opens the file", tab(), "f001.md");
+  is("a click keeps focus in the tree", act() === node("f001.md"));
+  key("a"); is("typing goes to the text", act().classList.contains("cm-content"));
+  await type("HELLO "); is("typed", tab(), "f001.md*");
+  node("f002.md").focus(); key("F2"); await wait(50); LE.run("undo"); await wait(50); // f001.md stays on screen
+  is("undo in a name leaves the last typed text alone", all(".tab").find(t => t.firstChild.textContent === "f001.md").classList.contains("dirty")); key("Escape"); await wait(250);
+  await click("link.md"); is("a link opens", text().startsWith("outside"));
+  key("a"); is("typing goes to the text of a link too", act().classList.contains("cm-content"));
+  await click("outfolder"); is("a folder link that leads out stays shut", tree.innerText.includes("폴더 밖을 가리키는 링크"));
+  await click("outfolder");
+  await click("f002.md", 2); is("a double click goes to the text", act().classList.contains("cm-content"));
+
+  // Scroll position
+  await click("f010.md"); tree.scrollTop = 1500; await back(); is("coming back keeps the scroll position", tree.scrollTop, 1500);
+  tree.scrollTop = 0; await click("aa"); is("opening a folder keeps the scroll position", tree.scrollTop, 0);
+
+  // Undo stays in the field
+  await click("f001.md"); key("F2"); await wait(50);
+  LE.run("undo"); is("undo in an untouched name leaves the text alone", tab(), "f001.md*");
+  document.execCommand("insertText", false, "QQ"); LE.run("undo"); is("undo in a name", act().value, "f001.md");
+  LE.run("redo"); is("redo in a name", act().value, "QQ.md"); LE.run("undo"); LE.run("undo"); LE.run("undo");
+  is("more undo changes nothing", [act().value, tab()], ["f001.md", "f001.md*"]);
+  key("Escape"); await wait(250); is("Escape goes back to the entry", act() === node("f001.md"));
+  editor(); LE.run("find"); await wait(100); LE.run("undo"); is("undo in the search field leaves the text alone", tab(), "f001.md*"); key("Escape");
+  editor(); LE.run("undo"); await wait(50); is("undo in the text still works", tab(), "f001.md");
+
+  // New, rename
+  $('#tree header button[title="새 파일"]').click(); await wait(250); is("name field", act().tagName, "INPUT");
+  key("Escape"); await wait(250); is("Escape at the top goes to the text", act().classList.contains("cm-content"));
+  const add = $('#tree header button[title="새 파일"]'); add.click(); add.click(); await wait(300);
+  is("two quick clicks give one field", all(".naming input").length, 1);
+  act().value = "f002.md"; key("Enter"); await wait(250); is("a used name is refused", $("#notice").innerText.includes("이미 있습니다") && act().tagName === "INPUT");
+  act().value = "한글.md"; key("Enter", { isComposing: true }); is("Enter that ends a Korean letter does not submit", act().tagName, "INPUT");
+  key("Enter"); await wait(450); is("a new file opens", tab(), "한글.md");
+  await type("내용"); menu("한글.md"); await back(); await pick("이름 바꾸기"); is("rename works after a redraw", act().tagName, "INPUT");
+  act().value = "x.js"; key("Enter"); await wait(300);
+  is("rename keeps the tab and its text", [tab(), text(), $("#lang").value], ["x.js*", "내용", "javascript"]);
+  is("rename keeps focus", act() === node("x.js"));
+  LE.run("save"); await wait(250); is("saved under the new name", tab(), "x.js");
+
+  // Trash; the test server takes 600 ms for it
+  await click("f050.md"); key("Backspace", { metaKey: true }); await wait(120); editor(); await type("late "); await until(() => !node("f050.md")); await until(() => $("#notice").innerText.includes("새 문서")); await wait(200);
+  is("text typed during the move is kept", [tab(), text().startsWith("late ")], ["f050.md*", true]);
+  is("focus stays in the text", act().classList.contains("cm-content"));
+  await click("f060.md"); key("Backspace", { metaKey: true });
+  for (let i = 0; i < 40; i++) { dispatchEvent(new Event("focus")); await wait(20); } // redraws around the end of the move
+  await until(() => !node("f060.md")); await wait(300);
+  is("trash moves on to the next entry", [!!node("f060.md"), act() === node("f061.md")], [false, true]);
+  is("the tab is gone", all(".tab").some(t => t.firstChild.textContent === "f060.md"), false);
+
+  // Slash commands, tables, math
+  const fresh = async t => { LE.run("new"); await wait(60); const d = new DataTransfer(); d.setData("text/plain", t); if (t) act().dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); await wait(100); };
+  const slash = async (before, cmd, k, want) => { await fresh(before); await type(cmd); key(k); await wait(100); is(`${JSON.stringify(before + cmd)} ${k}`, text(), want); };
+  await slash("run ", "/list", "Enter", "run /list\n");
+  await slash("- ", "/할일", "Tab", "- [ ] ");
+  await slash("> ", "/수식", "Tab", "> $$\n> 수식\n> $$\n> ");
+  await fresh("> | a | b |\n> | --- | --- |\n> | c | d |"); key("Tab"); await wait(50); await type("X");
+  is("Tab at the end of a table adds a row", text().split("\n").at(-1), "> | X      |       |");
+  await fresh("$\\def\\a#1{#1#1}\\a{x}$ $\\label{notice}x$"); LE.run("preview"); await wait(400);
+  is("math: macros stay as text, no ids", [all(".md .bad").length, all(".md math").length, all(".md .math [id]").length], [1, 1, 0]);
+  LE.run("side"); is("the side bar hides", tree.offsetWidth, 0);
+  post({ end: failed });
+})();
