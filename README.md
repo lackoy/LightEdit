@@ -6,7 +6,7 @@ A small macOS editor for code and Markdown. Build it with `./build.sh` (Go, Node
 
 The side bar shows the folder of the open file. Open a folder with `⌘O`, by dropping it on the window, or with `ledit folder`. `⌘B` hides the side bar. Typing hides it too; move the mouse to the left edge to see it over the text, or press `⌘B` to keep it. Right-click in it to make a file or folder, rename (`F2`), or move to the Trash (`⌘⌫`).
 
-`⌘P` finds a file by a few letters of its name, first among the open files, then in the folder. `⌘L` picks the language the same way. `⌘1` to `⌘8` go to a tab and `⌘9` to the last one.
+`⌘P` finds a file by a few letters of its name, first among the open files, then in the folder. When the side bar shows your home folder only because a file in it is open, the folders in it are not searched. `⌘L` picks the language the same way. `⌘1` to `⌘8` go to a tab and `⌘9` to the last one.
 
 Choose the white mode, the dark mode or the system setting at the bottom right. The choice is remembered.
 

@@ -28,6 +28,7 @@ type node struct {
 type listing struct {
 	Entries []node `json:"entries"`
 	More    int    `json:"more,omitempty"` // left out because the folder is huge
+	Flat    bool   `json:"flat,omitempty"` // only the files right in the folder
 	Err     string `json:"err,omitempty"`
 }
 
@@ -110,7 +111,9 @@ func (c *core) list(id int) listing {
 
 // allFiles lists the files in a folder and the folders in it, nearest first, for the
 // file finder. It skips links, hidden folders and node_modules, and gives up on huge folders.
-func (c *core) allFiles(id int) listing {
+// The home folder and those above it hold everything the user has, and macOS asks before
+// an app reads some of it. So it goes into their folders only when the user picked them.
+func (c *core) allFiles(id int, picked bool) listing {
 	c.mu.Lock()
 	top, ok := c.paths[id]
 	tops := slices.Clone(c.tops)
@@ -118,15 +121,30 @@ func (c *core) allFiles(id int) listing {
 	if !ok || !within(top, tops) {
 		return listing{Err: "폴더를 찾을 수 없습니다."}
 	}
-	out := listing{Entries: []node{}}
+	root, err := os.OpenRoot(top) // a folder that becomes a link meanwhile cannot lead out of it
+	if err != nil {
+		return listing{Err: explain(top, err)}
+	}
+	defer root.Close()
+	at, err := os.Lstat(top)
+	if in, err2 := root.Stat("."); err != nil || err2 != nil || !os.SameFile(at, in) {
+		return listing{Err: "폴더를 찾을 수 없습니다."}
+	}
+	home, _ := os.UserHomeDir()
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	out := listing{Entries: []node{}, Flat: home != "" && under(home, top) && !picked}
 	rels := []string{}
 	end := time.Now().Add(maxSearch)
-	for dirs := []string{""}; len(dirs) > 0 && out.More == 0; dirs = dirs[1:] {
-		found, _ := os.ReadDir(filepath.Join(top, dirs[0])) // a folder that cannot be read has nothing to show
-		for _, e := range found {
+	for dirs := []string{"."}; len(dirs) > 0 && out.More == 0; dirs = dirs[1:] {
+		for _, e := range entries(root, dirs[0]) {
 			rel := filepath.Join(dirs[0], e.Name())
-			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && e.Name() != "node_modules" {
-				dirs = append(dirs, rel)
+			if e.IsDir() {
+				skip := strings.HasPrefix(e.Name(), ".") || e.Name() == "node_modules" || filepath.Join(top, rel) == filepath.Join(home, "Library")
+				if !skip && !out.Flat {
+					dirs = append(dirs, rel)
+				}
 			} else if e.Type().IsRegular() && e.Name() != ".DS_Store" {
 				rels = append(rels, rel)
 			}
@@ -143,6 +161,18 @@ func (c *core) allFiles(id int) listing {
 		out.Entries = append(out.Entries, n)
 	}
 	return out
+}
+
+// entries is empty for a folder that cannot be read.
+func entries(root *os.Root, dir string) []os.DirEntry {
+	f, err := root.Open(dir)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	list, _ := f.ReadDir(-1)
+	slices.SortFunc(list, func(a, b os.DirEntry) int { return cmp.Compare(a.Name(), b.Name()) })
+	return list
 }
 
 func (c *core) openNode(id int) opened {

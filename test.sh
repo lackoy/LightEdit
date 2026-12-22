@@ -13,8 +13,8 @@ wait
 mkdir -p "$t/shown/aa" "$t/out"
 for i in $(seq -w 1 120); do echo "$i" > "$t/shown/f$i.md"; done
 echo 1 > "$t/shown/x.constructor"; echo 1 > "$t/shown/y.__proto__"; echo 1 > "$t/shown/aa/in.md"
-echo outside > "$t/out/k.md"
-ln -s ../out/k.md "$t/shown/link.md"; ln -s ../out "$t/shown/outfolder"
+echo 1 > "$t/shown/aa/nk.md"; echo outside > "$t/out/k.md"
+ln -s aa/in.md "$t/shown/inlink.md"; ln -s ../out/k.md "$t/shown/link.md"; ln -s ../out "$t/shown/outfolder"
 if curl -s -o /dev/null http://127.0.0.1:4173/; then echo "port 4173 is in use"; exit 1; fi
 "$t/dev" "$t/shown" & server=$!
 until curl -s -o /dev/null http://127.0.0.1:4173/; do kill -0 "$server"; sleep .1; done

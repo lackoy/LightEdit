@@ -560,7 +560,7 @@ func TestAllFiles(t *testing.T) {
 	}
 	os.Symlink("../secret.md", filepath.Join(dir, "link.md"))
 	os.Symlink("..", filepath.Join(dir, "up"))
-	l := c.allFiles(c.open(dir).Top.ID)
+	l := c.allFiles(c.open(dir).Top.ID, false)
 	got := []string{}
 	for _, e := range l.Entries {
 		got = append(got, e.Rel)
@@ -574,7 +574,75 @@ func TestAllFiles(t *testing.T) {
 	c.mu.Lock()
 	out := c.node(base, true).ID
 	c.mu.Unlock()
-	if l := c.allFiles(out); l.Err == "" {
+	if l := c.allFiles(out, false); l.Err == "" {
 		t.Fatal("listed a folder that is not shown")
 	}
+}
+
+func TestAllFilesAtHome(t *testing.T) {
+	c := newCore()
+	home, _ := filepath.EvalSymlinks(t.TempDir())
+	t.Setenv("HOME", home)
+	for _, f := range []string{"notes.md", "Documents/a.md", "Library/b.plist", "work/c.go"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(home, f)), 0o755)
+		put(t, filepath.Join(home, f), "x")
+	}
+	names := func(id int, picked bool) string {
+		out := []string{}
+		for _, e := range c.allFiles(id, picked).Entries {
+			out = append(out, e.Rel)
+		}
+		return strings.Join(out, " ")
+	}
+	top := c.open(home).Top.ID
+	if got := names(top, false); got != "notes.md" {
+		t.Fatal(got)
+	}
+	if got := names(top, true); got != "notes.md Documents/a.md work/c.go" {
+		t.Fatal(got)
+	}
+	if got := names(c.open(filepath.Join(home, "work")).Top.ID, false); got != "c.go" {
+		t.Fatal(got)
+	}
+}
+
+// Another process keeps swapping a folder for a link that leads out.
+func TestAllFilesWhileFoldersChange(t *testing.T) {
+	c := newCore()
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	dir, out := filepath.Join(base, "shown"), filepath.Join(base, "out")
+	os.MkdirAll(out, 0o755)
+	put(t, filepath.Join(out, "secret.md"), "x")
+	for i := range 100 {
+		os.MkdirAll(filepath.Join(dir, fmt.Sprintf("d%03d", i)), 0o755)
+	}
+	last, link, real := filepath.Join(dir, "z"), filepath.Join(base, "link"), filepath.Join(base, "real")
+	os.Mkdir(last, 0o755)
+	os.Symlink(out, link)
+	stop, done := make(chan bool), make(chan bool)
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			os.Rename(last, real)
+			os.Rename(link, last)
+			time.Sleep(50 * time.Microsecond)
+			os.Rename(last, link)
+			os.Rename(real, last)
+		}
+	}()
+	top := c.open(dir).Top.ID
+	for range 300 {
+		for _, e := range c.allFiles(top, false).Entries {
+			if e.Name == "secret.md" {
+				t.Error("listed a file outside the folder")
+			}
+		}
+	}
+	close(stop)
+	<-done
 }

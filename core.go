@@ -467,7 +467,7 @@ func (c *core) call(method string, body []byte) any {
 	case "list":
 		return c.list(p.ID)
 	case "files":
-		return c.allFiles(p.ID)
+		return c.allFiles(p.ID, p.Force)
 	case "create":
 		return c.add(p)
 	case "rename":

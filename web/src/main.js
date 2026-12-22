@@ -283,6 +283,7 @@ const current = () => editPane().doc;
 
 let uses = 0; // the file finder lists the newest first
 function openInPane(d) {
+  closeFinder(false);
   const p = editPane();
   d.used = ++uses;
   show(p, d);
@@ -664,7 +665,7 @@ function typeName(put, value, label, done, back, after) { // done(name) returns 
     working = true;
     const err = await done(name).catch(e => e.message);
     working = false;
-    if (err) { notice(err); input.classList.add("wrong"); input.focus(); } else end(after?.(name));
+    if (err) { notice(err); input.classList.add("wrong"); input.focus(); if (document.activeElement !== input) end(); } else end(after?.(name));
   });
   input.addEventListener("blur", () => { if (!working) end(); });
 }
@@ -777,6 +778,7 @@ function markTree() {
 }
 function showSide(on, keep = true) {
   peek(false);
+  if (!on && $("tree").contains(document.activeElement)) editPane().view.focus();
   document.body.classList.toggle("noside", !on);
   $("side").setAttribute("aria-pressed", String(on));
   if (keep) try { localStorage.setItem("side", on ? "1" : "0"); } catch {}
@@ -800,16 +802,20 @@ function peekSoon(on, wait) {
   clearTimeout(peekTimer); peekNext = null;
   if (on === peeking()) return;
   peekNext = on;
-  peekTimer = setTimeout(peek, wait, on);
+  peekTimer = setTimeout(() => { peekNext = null; if (on || !inUse()) peek(on); }, wait);
 }
+const inUse = () => naming || adding || !!$("menu"); // the side bar must stay as it is
+const noPeek = () => { if (peekNext) { clearTimeout(peekTimer); peekNext = null; } };
+addEventListener("pointerdown", noPeek, true);
 addEventListener("pointermove", e => {
-  if (sideOn() || e.buttons || !e.movementX && !e.movementY) return; // also not while selecting text
-  if (naming || $("menu")) return;
+  if (sideOn() || !e.movementX && !e.movementY || inUse()) return;
+  if (e.buttons) { noPeek(); return; } // selecting text
   const y = $("work").getBoundingClientRect(), inside = e.clientY >= y.top && e.clientY <= y.bottom;
   peekSoon(inside && (peeking() ? !!e.target.closest("#tree, #edge") : e.clientX < 8), peeking() ? 300 : 100);
 });
 document.documentElement.addEventListener("mouseleave", e => {
-  if (!sideOn() && !naming && !$("menu") && e.clientX > 0) peekSoon(false, 300); // past the left edge it stays
+  noPeek();
+  if (!sideOn() && !inUse()) peekSoon(false, e.clientX > 0 ? 300 : 700); // it is easy to slip over the left edge
 });
 $("tree").addEventListener("keydown", e => {
   const all = [...$("tree").querySelectorAll(".node")], b = e.target.closest(".node"), fold = b?.getAttribute("aria-expanded");
@@ -837,7 +843,8 @@ addEventListener("focus", () => drawTree()); // files may have come or gone mean
 let finder = null;
 const plain = s => s.normalize("NFC").toLowerCase();
 // Smaller is better; null when the letters do not appear in this order.
-function score(want, name, path) {
+function score(want, { name, path, exact }) {
+  if (exact?.includes(want)) return -1;
   const n = plain(name), at = n.indexOf(want);
   if (at >= 0) return (at ? 100 : 0) + n.length / 100;
   const p = plain(path), in_ = p.indexOf(want);
@@ -853,13 +860,13 @@ function closeFinder(back = true) {
   box.remove();
   if (back) editPane().view.focus();
 }
-function openFinder(kind, label, items) { // items: { name, path, note, icon, run }
+function openFinder(kind, label, items) { // items: { name, path (searched), key, exact, note, icon, run }
   const again = finder?.kind === kind;
   closeFinder();
   if (again) return;
   closeMenu(); peek(false);
   const box = el("div"), input = el("input"), list = el("div");
-  let found = [], at = 0;
+  let found = [], at = 0, moved = false, filled = null;
   box.id = "finder"; box.kind = kind; list.id = "found";
   input.placeholder = label; input.spellcheck = false;
   for (const [k, v] of Object.entries({ role: "combobox", "aria-label": label, "aria-expanded": "true", "aria-controls": "found", autocomplete: "off" })) input.setAttribute(k, v);
@@ -872,7 +879,8 @@ function openFinder(kind, label, items) { // items: { name, path, note, icon, ru
   };
   const fill = () => {
     const want = plain(input.value.trim());
-    found = want ? items.map(i => [score(want, i.name, i.path), i]).filter(x => x[0] != null).sort((a, b) => a[0] - b[0]).map(x => x[1]) : items;
+    filled = input.value; moved = false;
+    found = want ? items.map(i => [score(want, i), i]).filter(x => x[0] != null).sort((a, b) => a[0] - b[0]).map(x => x[1]) : items;
     found = found.slice(0, 100);
     list.replaceChildren(...found.map((f, i) => {
       const row = el("div", "row"); row.id = "found" + i; row.setAttribute("role", "option");
@@ -884,13 +892,14 @@ function openFinder(kind, label, items) { // items: { name, path, note, icon, ru
     if (!found.length) list.append(el("p", "", box.busy ? "찾는 중" : "찾는 항목이 없습니다"));
     mark(0);
   };
-  const pick = i => { const f = found[i]; if (f) { closeFinder(); guarded(f.run); } };
-  input.addEventListener("input", fill); input.addEventListener("change", fill); // change comes from undo
+  const pick = i => { const f = found[i]; if (f) { closeFinder(); trying(f.run); } };
+  const typed = () => { if (input.value !== filled) fill(); };
+  input.addEventListener("input", typed); input.addEventListener("change", typed); // change comes from undo
   input.addEventListener("keydown", e => {
     if (e.isComposing || e.keyCode === 229) return; // still writing a Korean letter
     if (e.key === "Escape") closeFinder();
     else if (e.key === "Enter") pick(at);
-    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { if (found.length) mark((at + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { if (found.length) { moved = true; mark((at + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length); } }
     else if (e.key !== "Tab") return;
     e.preventDefault(); e.stopPropagation();
   });
@@ -900,28 +909,36 @@ function openFinder(kind, label, items) { // items: { name, path, note, icon, ru
   finder = box;
   fill();
   input.focus();
-  return { box, set: more => { if (finder !== box) return; items = more; const keep = found[at]?.path; fill(); const i = found.findIndex(f => f.path === keep); if (i > 0) mark(i); } };
+  return { box, set: more => { if (finder !== box) return; items = more; const keep = moved && found[at]?.key; fill(); const i = keep ? found.findIndex(f => f.key === keep) : -1; if (i > 0) { moved = true; mark(i); } } };
 }
+// Not "guarded": a slow folder must not hold up saving.
+const trying = async f => { try { await f(); } catch (e) { notice("작업을 끝내지 못했습니다: " + e.message); } };
 function findFile() {
+  const base = top?.path, relative = p => top && inPath(p, base === "/" ? "" : base) ? p.slice(base === "/" ? 1 : base.length + 1) : "";
   const cur = current(), tabs = [...docs].sort((a, b) => (a === cur) - (b === cur) || (b.used || 0) - (a.used || 0)) // the file used before this one comes first
-    .map(d => ({ name: d.name, path: shown(d) || d.name, note: "열린 파일", icon: () => iconFor(d.name, false), run: () => { openInPane(d); follow(d); } }));
+    .map(d => ({ name: d.name, path: relative(shown(d)) || d.name, key: d, note: "열린 파일", icon: () => iconFor(d.name, false), run: () => { if (docs.includes(d)) { openInPane(d); follow(d); } else notice(`${d.name} 파일은 이미 닫혔습니다`); } }));
   const f = openFinder("file", "파일 이름", tabs);
   if (!f || !top) return;
-  const base = top.path, have = new Set(tabs.map(t => t.path));
+  const { id, picked } = top;
   f.box.busy = true;
-  guarded(async () => {
-    let r;
-    try { r = await call("files", { id: top.id }); } finally { f.box.busy = false; }
-    f.set([...tabs, ...(r.entries || []).map(e => ({ ...e, path: pathIn(base, e.rel) })).filter(e => !have.has(e.path)).map(e => ({
-      name: e.name, path: e.path, note: e.rel.slice(0, -e.name.length - 1), icon: () => iconFor(e.name, false),
-      run: async () => { const d = opened(await call("openNode", { id: e.id })); if (d) { d.via = e.path; markTree(); } },
+  trying(async () => {
+    let r = {};
+    try { r = await call("files", { id, force: picked }); } catch (e) { r.err = e.message; }
+    f.box.busy = false;
+    if (r.err && finder === f.box) notice("폴더에서 파일을 찾지 못했습니다: " + r.err);
+    const have = new Set(docs.flatMap(d => [shown(d), pathOf(d)]));
+    f.set([...tabs, ...(r.entries || []).map(e => ({ ...e, key: pathIn(base, e.rel) })).filter(e => !have.has(e.key)).map(e => ({
+      name: e.name, path: e.rel, key: e.key, note: e.rel.slice(0, -e.name.length - 1), icon: () => iconFor(e.name, false),
+      run: async () => { const d = opened(await call("openNode", { id: e.id })); if (d) { d.via = e.key; markTree(); } },
     }))]);
-    if (r.more) notice("폴더가 커서 일부 파일만 찾습니다");
+    if (finder !== f.box) return;
+    if (r.flat) notice("홈 폴더에서는 하위 폴더를 찾지 않습니다. ⌘O로 폴더를 여세요");
+    else if (r.more) notice("폴더가 커서 일부 파일만 찾습니다");
   });
 }
 function findLang() {
   const d = current();
-  openFinder("lang", "언어 이름이나 확장자", [d.lang, ...LANGS.filter(l => l !== d.lang)].map(l => ({ name: l.name, path: [l.name, l.id, ...l.ext].join(" "), note: l === d.lang ? "지금 언어" : "." + l.ext[0], run: () => setLang(d, l) })));
+  openFinder("lang", "언어 이름이나 확장자", [d.lang, ...LANGS.filter(l => l !== d.lang)].map(l => ({ name: l.name, path: [l.name, l.id, ...l.ext].join(" "), key: l, exact: [l.id, ...l.ext], note: l === d.lang ? "지금 언어" : "." + l.ext[0], run: () => setLang(d, l) })));
 }
 addEventListener("keydown", e => { // ⌘1 to ⌘8 go to that tab, ⌘9 to the last one
   if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || !/^Digit[1-9]$/.test(e.code)) return;

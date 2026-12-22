@@ -109,6 +109,42 @@
   key("Escape"); is("Escape closes it", [!!$("#finder"), act().classList.contains("cm-content")], [false, true]);
   LE.run("findLang"); await wait(60); await ask("py"); key("Enter"); await wait(60); is("picks a language", $("#lang").value, "python");
   key("1", { code: "Digit1", metaKey: true }); await wait(60); is("⌘1 goes to the first tab", all(".tab")[0].classList.contains("on"));
+
+  // While an answer is slow
+  const real = window.fetch, slow = {}, fake = {};
+  window.fetch = async (u, o) => { const m = String(u).split("/").pop(); await wait(slow[m] || 0); return fake[m] ? new Response(JSON.stringify(fake[m])) : real(u, o); };
+  slow.files = 700;
+  await click("f001.md"); editor(); await type("s"); LE.run("findFile"); await wait(50); key("Escape"); LE.run("save"); await wait(300);
+  is("saves while the file list loads", tab(), "f001.md");
+  await wait(600); LE.run("findFile"); await wait(50); await ask("f002.md"); key("Enter"); await wait(60); is("goes to an open file while the list loads", tab(), "f002.md");
+  await click("link.md"); await wait(600); LE.run("findFile"); await wait(50); await ask("nk.md");
+  is("a weak match at first", rows()[0], "k.md"); await until(() => rows().length > 1);
+  is("a better match that comes later is selected", $("#found .row.on span:not(.icon)").textContent, "nk.md");
+  key("Escape"); slow.files = 0;
+  await click("f070.md"); key("Backspace", { metaKey: true }); await wait(80); LE.run("findFile"); await wait(80); await ask("f070.md");
+  await until(() => !all(".tab").some(t => t.firstChild.textContent === "f070.md")); key("Enter"); await wait(100);
+  is("a file that is gone does not open without a tab", all(".tab.on").length, 1);
+  await dock(); slow.rename = 500; node("f080.md").focus(); key("F2"); await wait(50); act().value = "f081.md"; key("Enter"); await wait(50); editor(); await type("c"); await wait(600);
+  await mouse(3, 300); is("a refused name does not block the side bar", hidden(), false); slow.rename = 0; await mouse(500, 300);
+
+  // Finder results
+  fake.files = { entries: [], err: "없음" }; LE.run("findFile"); await wait(150); is("an error is shown", $("#notice").innerText.includes("찾지 못했습니다: 없음")); key("Escape"); delete fake.files;
+  const first = async t => { await ask(t); return rows()[0]; };
+  LE.run("findFile"); await wait(200); await ask("folders"); is("the path above the folder is not searched", rows(), []); // it is in the name of the temporary folder
+  await ask("f1"); key("ArrowDown"); const second = $("#found .row.on").id; act().dispatchEvent(new Event("change")); is("the selection stays when nothing was typed", $("#found .row.on").id, second);
+  key("Escape"); LE.run("findLang"); await wait(60);
+  is("an exact extension comes first", [await first("js"), await first("ts"), await first("h"), await first("yml")], ["JavaScript", "TypeScript", "C", "YAML"]); key("Escape");
+  await click("inlink.md"); LE.run("findFile"); await wait(200); await ask("in.md"); is("a file opened through a link is listed once", all("#found .row").filter(r => r.innerText.includes("in.md")).length <= 1 && all("#found .row").filter(r => r.innerText.includes("aa")).length === 0);
+  LE.opened([]); LE.run("new"); await wait(60); is("opening a file closes the finder", !!$("#finder"), false);
+
+  // Mouse at the edge
+  await type("e"); const move = (x, y) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, movementX: 1, bubbles: true }));
+  move(3, 300); document.documentElement.dispatchEvent(new MouseEvent("mouseleave", { clientX: -2 })); await wait(350); is("passing over the edge does not open the side bar", hidden());
+  move(3, 300); document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); await wait(350); is("a click at the edge does not open it", hidden());
+  await mouse(3, 300); is("open", hidden(), false); $('#tree header button[title="새 파일"]').click(); move(500, 300); await wait(600);
+  is("a name can be typed after the mouse left", [hidden(), act().closest(".naming") !== null], [false, true]); key("Escape"); await wait(250);
+
+  await click("f001.md"); LE.run("side"); await wait(50); is("hiding the side bar moves the keys to the text", act().classList.contains("cm-content"));
   await dock(); LE.run("side"); is("⌘B hides the side bar", [hidden(), localStorage.getItem("side")], [true, "0"]);
   post({ end: failed });
 })();

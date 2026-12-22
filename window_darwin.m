@@ -171,15 +171,16 @@ static NSString *theme(NSString *set) {
     reply(@"{}", nil);
     [NSApp terminate:nil];
   } else { // off the main thread; a slow preview or check must not hold up saving
-    static dispatch_queue_t files, preview, checks, folders;
+    static dispatch_queue_t files, preview, checks, folders, search;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
       files = dispatch_queue_create("lightedit.files", DISPATCH_QUEUE_SERIAL);
       preview = dispatch_queue_create("lightedit.preview", DISPATCH_QUEUE_SERIAL);
       checks = dispatch_queue_create("lightedit.checks", DISPATCH_QUEUE_SERIAL);
       folders = dispatch_queue_create("lightedit.folders", DISPATCH_QUEUE_SERIAL); // may be on a slow volume
+      search = dispatch_queue_create("lightedit.search", DISPATCH_QUEUE_SERIAL); // reads many folders
     });
-    dispatch_queue_t q = [m isEqual:@"render"] ? preview : [m isEqual:@"lint"] ? checks : [m isEqual:@"list"] ? folders : files;
+    dispatch_queue_t q = [m isEqual:@"render"] ? preview : [m isEqual:@"lint"] ? checks : [m isEqual:@"list"] ? folders : [m isEqual:@"files"] ? search : files;
     dispatch_async(q, ^{
       NSString *r = take(goCall((char *)m.UTF8String, (char *)p.UTF8String));
       dispatch_async(dispatch_get_main_queue(), ^{ reply(r, nil); });
