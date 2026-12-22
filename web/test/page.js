@@ -85,6 +85,15 @@
   await fresh("$\\def\\a#1{#1#1}\\a{x}$ $\\label{notice}x$"); LE.run("preview"); await wait(400);
   is("math: macros stay as text, no ids", [all(".md .bad").length, all(".md math").length, all(".md .math [id]").length], [1, 1, 0]);
 
+  // Indentation
+  const steps = () => [$(".pane.lit .cm-content").className.match(/step-(\d)/)?.[1], all(".pane.lit .cm-line").map(l => Number(l.className.match(/ind-(\d+)/)?.[1] || 0)).join("")];
+  await fresh("a\n  b\n    c\n\n    d\n  e\n\nf"); is("indentation by two spaces", steps(), ["2", "01222100"]);
+  await fresh("a\n    b\n        c\n    d"); is("by four spaces", steps(), ["4", "0121"]);
+  await fresh("a\n\tb\n\t\tc"); is("by tabs", steps(), ["4", "012"]);
+  const c = $(".pane.lit .ind-2"), size = parseFloat(getComputedStyle(c).backgroundSize), range = document.createRange(), t = document.createTreeWalker(c, 4);
+  let at0; while (t.nextNode()) if (t.currentNode.data.includes("c")) { range.setStart(t.currentNode, t.currentNode.data.indexOf("c")); range.setEnd(t.currentNode, t.currentNode.data.indexOf("c") + 1); at0 = range.getBoundingClientRect().left; }
+  is("the colours end where the text starts", Math.abs(c.getBoundingClientRect().left + 6 + size - at0) < 1);
+
   // Side bar
   const hidden = () => !tree.offsetWidth;
   await click("f003.md"); editor(); await type("a"); is("the side bar stays while typing", [hidden(), $("#panes").getBoundingClientRect().left], [false, tree.offsetWidth]);

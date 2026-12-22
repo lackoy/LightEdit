@@ -8,6 +8,7 @@ import { linter, lintGutter, nextDiagnostic, forEachDiagnostic } from "@codemirr
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
 import { LANGS, byId, forName, markdownCommands } from "./langs.js";
 import { tableMove } from "./slash.js";
+import { indentColors } from "./indent.js";
 import { iconFor, newFile, newFolder } from "./icons.js";
 
 const $ = id => document.getElementById(id);
@@ -145,7 +146,7 @@ function langExtensions(lang, d) {
 
 function extensions(d) {
   return [
-    keys, lineNumbers(), foldGutter(), highlightSpecialChars(), history(), drawSelection(), EditorView.cursorScrollMargin.of({ x: 5, y: 60 }), indentOnInput(), bracketMatching(), closeBrackets(),
+    keys, lineNumbers(), foldGutter(), highlightSpecialChars(), indentColors, history(), drawSelection(), EditorView.cursorScrollMargin.of({ x: 5, y: 60 }), indentOnInput(), bracketMatching(), closeBrackets(),
     rectangularSelection(), highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(), search({ top: true }),
     autocompletion({ defaultKeymap: false, icons: false, interactionDelay: 0, activateOnTypingDelay: 50 }),
     keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab, ...defaultKeymap]),

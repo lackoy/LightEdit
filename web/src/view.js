@@ -7,6 +7,7 @@ import { search, searchKeymap, openSearchPanel, highlightSelectionMatches } from
 import { highlightTree } from "@lezer/highlight";
 import { StyleModule } from "style-mod";
 import { LANGS, byId, forName } from "./langs.js";
+import { indentColors } from "./indent.js";
 import { iconFor } from "./icons.js";
 import { el, call, style, theme, phrases, renderMath } from "./look.js";
 
@@ -47,7 +48,7 @@ function showCode(f) {
   main.replaceChildren();
   code = new EditorView({ parent: main, state: EditorState.create({ doc: f.text, extensions: [
     EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0", "aria-label": f.name }),
-    lineNumbers(), foldGutter(), highlightSpecialChars(), EditorView.lineWrapping, highlightSelectionMatches(), search({ top: true }), phrases,
+    lineNumbers(), foldGutter(), highlightSpecialChars(), indentColors, EditorView.lineWrapping, highlightSelectionMatches(), search({ top: true }), phrases,
     keymap.of([{ key: "Mod-a", run: selectAll }, ...searchKeymap]), support, syntaxHighlighting(style), theme, EditorState.tabSize.of(4),
   ] }) });
   code.focus();

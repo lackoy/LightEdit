@@ -163,3 +163,21 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 #outline button[aria-current] { color: var(--ink); font-weight: 600; background: var(--lit); }
 #outline .mark[aria-current] { background: none; box-shadow: inset 3px 0 var(--lamp); border-radius: 0; }
 @media (max-width: 700px) { #outline { display: none; } }
+
+/* One colour for each step of indentation; see indent.js. */
+.step-2 { --step: 2; } .step-3 { --step: 3; } .step-4 { --step: 4; } .step-5 { --step: 5; } .step-6 { --step: 6; } .step-7 { --step: 7; } .step-8 { --step: 8; }
+.ind-1 { --deep: 1; } .ind-2 { --deep: 2; } .ind-3 { --deep: 3; } .ind-4 { --deep: 4; } .ind-5 { --deep: 5; } .ind-6 { --deep: 6; } .ind-7 { --deep: 7; } .ind-8 { --deep: 8; } .ind-9 { --deep: 9; } .ind-10 { --deep: 10; } .ind-11 { --deep: 11; } .ind-12 { --deep: 12; }
+.ind { background-repeat: no-repeat; background-position: 6px 0; background-size: calc(var(--deep) * var(--step) * 1ch) 100%; background-image: linear-gradient(90deg,
+  color-mix(in srgb, var(--fn) 55%, transparent) calc(0 * var(--step) * 1ch) calc(0 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) 13%, transparent) calc(0 * var(--step) * 1ch + 1px) calc(1 * var(--step) * 1ch),
+  color-mix(in srgb, var(--str) 55%, transparent) calc(1 * var(--step) * 1ch) calc(1 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) 13%, transparent) calc(1 * var(--step) * 1ch + 1px) calc(2 * var(--step) * 1ch),
+  color-mix(in srgb, var(--num) 55%, transparent) calc(2 * var(--step) * 1ch) calc(2 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--num) 13%, transparent) calc(2 * var(--step) * 1ch + 1px) calc(3 * var(--step) * 1ch),
+  color-mix(in srgb, var(--kw) 55%, transparent) calc(3 * var(--step) * 1ch) calc(3 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--kw) 13%, transparent) calc(3 * var(--step) * 1ch + 1px) calc(4 * var(--step) * 1ch),
+  color-mix(in srgb, var(--type) 55%, transparent) calc(4 * var(--step) * 1ch) calc(4 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--type) 13%, transparent) calc(4 * var(--step) * 1ch + 1px) calc(5 * var(--step) * 1ch),
+  color-mix(in srgb, var(--fn) 55%, transparent) calc(5 * var(--step) * 1ch) calc(5 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) 13%, transparent) calc(5 * var(--step) * 1ch + 1px) calc(6 * var(--step) * 1ch),
+  color-mix(in srgb, var(--str) 55%, transparent) calc(6 * var(--step) * 1ch) calc(6 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) 13%, transparent) calc(6 * var(--step) * 1ch + 1px) calc(7 * var(--step) * 1ch),
+  color-mix(in srgb, var(--num) 55%, transparent) calc(7 * var(--step) * 1ch) calc(7 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--num) 13%, transparent) calc(7 * var(--step) * 1ch + 1px) calc(8 * var(--step) * 1ch),
+  color-mix(in srgb, var(--kw) 55%, transparent) calc(8 * var(--step) * 1ch) calc(8 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--kw) 13%, transparent) calc(8 * var(--step) * 1ch + 1px) calc(9 * var(--step) * 1ch),
+  color-mix(in srgb, var(--type) 55%, transparent) calc(9 * var(--step) * 1ch) calc(9 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--type) 13%, transparent) calc(9 * var(--step) * 1ch + 1px) calc(10 * var(--step) * 1ch),
+  color-mix(in srgb, var(--fn) 55%, transparent) calc(10 * var(--step) * 1ch) calc(10 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) 13%, transparent) calc(10 * var(--step) * 1ch + 1px) calc(11 * var(--step) * 1ch),
+  color-mix(in srgb, var(--str) 55%, transparent) calc(11 * var(--step) * 1ch) calc(11 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) 13%, transparent) calc(11 * var(--step) * 1ch + 1px) calc(12 * var(--step) * 1ch)); }
+#sheet .ind { background-position-x: 12px; }

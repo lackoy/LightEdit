@@ -10,6 +10,8 @@ The side bar shows the folder of the open file. Open a folder with `⌘O`, by dr
 
 `⌘P` finds a file by a few letters of its name, first among the open files, then in the folder. When the side bar shows your home folder only because a file in it is open, the folders in it are not searched. `⌘L` picks the language the same way. `⌘1` to `⌘8` go to a tab and `⌘9` to the last one.
 
+Each step of indentation has its own colour. LightEdit finds out from the file whether a step is a tab or a number of spaces.
+
 Choose the white mode, the dark mode or the system setting at the bottom right. The choice is remembered.
 
 `ledit --default` makes LightEdit open the text files that opened in Xcode, Visual Studio Code or TextEdit until now, and `ledit --undo-default` goes back to the apps used before. Files that opened in any other app stay with that app.
