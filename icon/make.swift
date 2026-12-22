@@ -5,7 +5,8 @@ let svg = NSImage(contentsOf: dir.appendingPathComponent("icon.svg"))!
 let set = FileManager.default.temporaryDirectory.appendingPathComponent("LightEdit.iconset")
 try? FileManager.default.removeItem(at: set)
 try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
-for size in [16, 32, 128, 256, 512] {
+// macOS puts a grey plate behind the 16 and 32 point versions, so it scales the others down itself.
+for size in [128, 256, 512] {
   for scale in [1, 2] {
     let px = size * scale
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
