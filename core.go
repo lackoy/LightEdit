@@ -1,3 +1,5 @@
+//go:build !js
+
 // LightEdit: a small editor for code and Markdown.
 //
 // core.go holds everything that does not depend on the window: files, Markdown
@@ -10,14 +12,12 @@ package main
 
 import (
 	"bytes"
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"maps"
-	"mime"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -35,9 +35,6 @@ const (
 	maxImage = 30 << 20
 	csp      = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
-
-//go:embed web/index.html web/style.css web/dist/app.js web/dist/math.css
-var assets embed.FS
 
 type file struct {
 	path string
@@ -519,7 +516,19 @@ func toJSON(v any) []byte {
 	return b
 }
 
-var imageExt = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".svg": true, ".avif": true, ".bmp": true}
+var imageExt = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+	".svg": "image/svg+xml", ".avif": "image/avif", ".bmp": "image/bmp",
+}
+
+// assets are the files of the page. The app holds them compressed, see assets_darwin.go.
+var assets = map[string]struct{ file, kind string }{
+	"":           {"web/index.html", "text/html; charset=utf-8"},
+	"index.html": {"web/index.html", "text/html; charset=utf-8"},
+	"style.css":  {"web/style.css", "text/css; charset=utf-8"},
+	"math.css":   {"web/dist/math.css", "text/css; charset=utf-8"},
+	"app.js":     {"web/dist/app.js", "text/javascript; charset=utf-8"},
+}
 
 // serve returns the bytes for a page address: a built-in asset, or an image
 // next to an open Markdown file as /local/<file number>/<relative path>.
@@ -535,7 +544,7 @@ func (c *core) serve(path string) ([]byte, string, error) {
 		}
 		c.mu.Unlock()
 		ext := strings.ToLower(filepath.Ext(rel))
-		if dir == "" || !imageExt[ext] {
+		if dir == "" || imageExt[ext] == "" {
 			return nil, "", fs.ErrNotExist
 		}
 		root, err := os.OpenRoot(dir) // refuses .. and symlinks that leave the folder
@@ -556,14 +565,14 @@ func (c *core) serve(path string) ([]byte, string, error) {
 		}
 		defer f.Close()
 		data, err := io.ReadAll(io.LimitReader(f, maxImage))
-		return data, mime.TypeByExtension(ext), err
+		return data, imageExt[ext], err
 	}
-	name := map[string]string{"": "web/index.html", "index.html": "web/index.html", "style.css": "web/style.css", "app.js": "web/dist/app.js", "math.css": "web/dist/math.css"}[path]
-	if name == "" {
+	a, ok := assets[path]
+	if !ok {
 		return nil, "", fs.ErrNotExist
 	}
-	data, err := assets.ReadFile(name)
-	return data, mime.TypeByExtension(filepath.Ext(name)), err
+	data, err := asset(a.file)
+	return data, a.kind, err
 }
 
 func webLink(raw string) (string, error) {

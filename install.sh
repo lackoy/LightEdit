@@ -17,13 +17,14 @@ swap() {
 # ledit windows run as an app of their own. Otherwise macOS would send files
 # opened in Finder to a ledit window that happens to be open.
 rm -rf "$share/new.app" "$apps/.LightEdit-new.app"
-cp -cR LightEdit.app "$share/new.app" 2>/dev/null || cp -R LightEdit.app "$share/new.app"
+cp -cR LightEdit.app "$share/new.app" 2>/dev/null || ditto LightEdit.app "$share/new.app"
 plist="$share/new.app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.lightedit.ledit" -c "Delete :CFBundleDocumentTypes" -c "Add :LSUIElement bool true" "$plist"
 codesign --force --sign - "$share/new.app" 2>/dev/null
+web/dist/shrink "$share/new.app/Contents/MacOS/LightEdit" # signing wrote it out in full
 swap "$share/new.app" "$share/ledit.app"
 
-cp -cR LightEdit.app "$apps/.LightEdit-new.app" 2>/dev/null || cp -R LightEdit.app "$apps/.LightEdit-new.app"
+cp -cR LightEdit.app "$apps/.LightEdit-new.app" 2>/dev/null || ditto LightEdit.app "$apps/.LightEdit-new.app"
 swap "$apps/.LightEdit-new.app" "$apps/LightEdit.app"
 # macOS should know only the installed copy, not the one in this folder.
 ls=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister

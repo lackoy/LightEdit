@@ -1,6 +1,7 @@
 //go:build darwin && !dev
 
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <WebKit/WebKit.h>
 #include "_cgo_export.h"
@@ -312,19 +313,17 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
 
 - (void)applicationWillFinishLaunching:(NSNotification *)n {
   [self buildMenu];
-  WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
-  [cfg setURLSchemeHandler:self forURLScheme:@"lightedit"];
-  [cfg.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"le"];
   // Always opens tall: as many lines as the screen can hold. The width is 760 for the
   // text and 190 for the side bar (--side in style.css).
   NSSize room = NSScreen.mainScreen.visibleFrame.size;
   NSRect r = NSMakeRect(0, 0, MIN(view ? 980 : 760 + 190, room.width * 0.95), MIN(1200, room.height));
-  Page *page = [[Page alloc] initWithFrame:r configuration:cfg];
-  page.app = self;
-  page.navigationDelegate = self;
-  page.underPageBackgroundColor = NSColor.windowBackgroundColor;
-  self.web = page;
+  // The colours of --bar in style.css, so the window does not change when the page comes.
+  NSColor *back = [NSColor colorWithName:nil dynamicProvider:^(NSAppearance *a) {
+    BOOL dark = [[a bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]] isEqual:NSAppearanceNameDarkAqua];
+    return [NSColor colorWithSRGBRed:dark ? 0x11 / 255. : 0xe4 / 255. green:dark ? 0x11 / 255. : 0xe4 / 255. blue:dark ? 0x11 / 255. : 0xe4 / 255. alpha:1];
+  }];
   self.window = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
+  self.window.backgroundColor = back;
   self.window.title = @"LightEdit";
   self.window.titleVisibility = NSWindowTitleHidden;
   self.window.titlebarAppearsTransparent = YES;
@@ -333,13 +332,23 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
   self.window.minSize = NSMakeSize(560, 320);
   self.window.releasedWhenClosed = NO;
   self.window.delegate = self;
-  self.window.contentView = page;
   [self.window center];
   // Come to the space in use, full screen ones included, instead of switching to the desktop.
   if (here) self.window.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+  [self.window makeKeyAndOrderFront:nil];
+  [CATransaction flush]; // on screen now; making the web view takes about as long as all of the above
+
+  WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
+  [cfg setURLSchemeHandler:self forURLScheme:@"lightedit"];
+  [cfg.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"le"];
+  Page *page = [[Page alloc] initWithFrame:r configuration:cfg];
+  page.app = self;
+  page.navigationDelegate = self;
+  page.underPageBackgroundColor = back;
+  self.web = page;
+  self.window.contentView = page;
   self.mayLoad = YES;
   [page loadRequest:[NSURLRequest requestWithURL:home()]];
-  [self.window makeKeyAndOrderFront:nil];
   [self.window makeFirstResponder:page];
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)n { [NSApp activateIgnoringOtherApps:YES]; }

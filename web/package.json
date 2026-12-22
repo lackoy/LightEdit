@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/index.js --bundle --minify --format=iife --target=safari15 --outfile=dist/app.js && sed '/^@font-face/,/^}/d' node_modules/temml/dist/Temml-Local.css > dist/math.css"
+    "build": "esbuild src/index.js --bundle --minify --format=iife --target=safari15 --outfile=dist/app.js && sed '/^@font-face/,/^}/d' node_modules/temml/dist/Temml-Local.css > dist/math.css",
+    "build:web": "esbuild src/web.js --bundle --minify --format=iife --target=safari16 --outfile=../site/app.js"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

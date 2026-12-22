@@ -7,7 +7,12 @@ import temml from "temml";
 
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
+export const cmd = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"; // the web version also runs elsewhere
+
+// The web version (web.js) answers the requests itself and sets "call" here.
+export const bridge = { call: null };
 export async function call(method, params = {}) {
+  if (bridge.call) return bridge.call(method, params);
   const body = JSON.stringify(params);
   const native = window.webkit?.messageHandlers?.le;
   const raw = native ? await native.postMessage({ m: method, p: body })

@@ -4,7 +4,7 @@ package main
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc -mmacosx-version-min=13.0
-#cgo LDFLAGS: -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers -mmacosx-version-min=13.0
+#cgo LDFLAGS: -framework Cocoa -framework QuartzCore -framework WebKit -framework UniformTypeIdentifiers -mmacosx-version-min=13.0
 #include <stdlib.h>
 void runApp(void);
 void addPending(const char *path);
@@ -45,6 +45,7 @@ func main() {
 			C.free(unsafe.Pointer(s))
 		}
 	}
+	go script()
 	C.runApp()
 }
 

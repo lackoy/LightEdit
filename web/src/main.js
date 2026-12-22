@@ -1,4 +1,4 @@
-import { el, call, count, style, theme, phrases, renderMath } from "./look.js";
+import { el, bridge, cmd, call, count, style, theme, phrases, renderMath } from "./look.js";
 import { EditorState, Text, Compartment, Annotation, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, placeholder, rectangularSelection } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
@@ -161,7 +161,7 @@ function extensions(d) {
     autocompletion({ defaultKeymap: false, icons: false, interactionDelay: 0, activateOnTypingDelay: 50 }),
     keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab, ...defaultKeymap]),
     syntaxHighlighting(style), theme, phrases, EditorState.tabSize.of(4),
-    placeholder("Start typing, or press ⌘O to open a file. ⌘P finds a file, ⌘L picks the language"),
+    placeholder(`Start typing, or press ${cmd}O to open a file. ${cmd}P finds a file, ${cmd}L picks the language`),
     EditorView.contentAttributes.of({ "aria-label": "Editor", spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
     d.langBox.of(langExtensions(d.lang, d)),
     EditorView.updateListener.of(u => {
@@ -309,7 +309,7 @@ function followLink(e) {
   const href = a.getAttribute("href") || "";
   if (href.startsWith("#")) { let id = href.slice(1); try { id = decodeURIComponent(id); } catch {} document.getElementById("md-" + id)?.scrollIntoView(); }
   else if (/^(https?|mailto):/i.test(href)) call("browse", { url: href });
-  else notice("Press ⌘O to open linked files");
+  else notice(`Press ${cmd}O to open linked files`);
 }
 
 // ---------- chrome ----------
@@ -661,7 +661,7 @@ function nodeMenu(x, y, b) {
   const add = (label, key, run) => { const i = el("button", "", label); i.setAttribute("role", "menuitem"); if (key) i.append(el("kbd", "", key)); i.addEventListener("click", () => { closeMenu(); run(); }); menu.append(i); };
   add("New File", "", () => addNode(...folder, false));
   add("New Folder", "", () => addNode(...folder, true));
-  if (b) { menu.append(el("hr")); add("Rename", "F2", () => renameNode(b)); add("Move to Trash", "⌘⌫", () => trashNode(b)); }
+  if (b && !bridge.call) { menu.append(el("hr")); add("Rename", "F2", () => renameNode(b)); add("Move to Trash", "⌘⌫", () => trashNode(b)); }
   document.body.append(menu);
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px";
   menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
@@ -707,8 +707,8 @@ $("tree").addEventListener("keydown", e => {
     if (shown(current()) === b.path) editPane().view.focus();
     return;
   }
-  if (e.key === "F2") renameNode(b);
-  else if (e.key === "Backspace" && e.metaKey) trashNode(b);
+  if (e.key === "F2" && !bridge.call) renameNode(b); // browsers can neither rename nor use the Trash
+  else if (e.key === "Backspace" && e.metaKey && !bridge.call) trashNode(b);
   else if (e.key === "ArrowDown") all[all.indexOf(b) + 1]?.focus();
   else if (e.key === "ArrowUp") all[all.indexOf(b) - 1]?.focus();
   else if (e.key === "ArrowRight" && fold === "false" || e.key === "ArrowLeft" && fold === "true") b.click();

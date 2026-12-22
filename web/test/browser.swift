@@ -18,7 +18,8 @@ setvbuf(stdout, nil, _IONBF, 0)
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 let page = Page(), config = WKWebViewConfiguration()
-config.websiteDataStore = .nonPersistent()
+// The web version is tested with the private file system of the browser, which has to be stored.
+if ProcessInfo.processInfo.environment["STORE"] == nil { config.websiteDataStore = .nonPersistent() }
 config.userContentController.add(page, name: "m")
 let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 760, height: 900), configuration: config)
 view.navigationDelegate = page

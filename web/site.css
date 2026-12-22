@@ -1,0 +1,16 @@
+/* Only in the web version: no window buttons to leave room for, and dialogs of its own. */
+#bar { padding-left: 8px; }
+.ask { width: min(420px, calc(100vw - 32px)); padding: 20px; color: var(--ink); background: var(--float); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 48px rgb(0 0 0 / .3); }
+.ask::backdrop { background: var(--dim); }
+.ask h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.ask p { margin: 0 0 18px; color: var(--soft); overflow-wrap: anywhere; }
+.ask input { width: 100%; height: 32px; margin: 0 0 18px; padding: 0 10px; font: inherit; color: var(--ink); background: var(--lit); border: 1px solid var(--line); border-radius: 6px; }
+.ask div { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask button { height: 32px; padding: 0 14px; border: 1px solid var(--line); }
+.ask button:first-child { background: var(--lamp); border-color: transparent; color: #262626; }
+.ask button:last-child:not(:first-child) { margin-left: auto; }
+@media (max-width: 560px) { /* phones */
+  #bar { overflow-x: auto; }
+  #tabs { min-width: 110px; }
+  .grip { min-width: 0; }
+}
