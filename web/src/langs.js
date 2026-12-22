@@ -1,5 +1,5 @@
 import { StreamLanguage, LanguageDescription, LanguageSupport } from "@codemirror/language";
-import { javascript } from "@codemirror/lang-javascript";
+import { javascript, jsxLanguage, tsxLanguage } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { go } from "@codemirror/lang-go";
 import { rust } from "@codemirror/lang-rust";
@@ -7,13 +7,15 @@ import { cpp } from "@codemirror/lang-cpp";
 import { java } from "@codemirror/lang-java";
 import { php } from "@codemirror/lang-php";
 import { html } from "@codemirror/lang-html";
+import { vue } from "@codemirror/lang-vue";
 import { css } from "@codemirror/lang-css";
 import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
 import { xml } from "@codemirror/lang-xml";
 import { sql } from "@codemirror/lang-sql";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { slashSource, mathSyntax } from "./slash.js";
+import { snippet } from "@codemirror/autocomplete";
+import { slashSource, mathSyntax, inside } from "./slash.js";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { ruby } from "@codemirror/legacy-modes/mode/ruby";
@@ -24,7 +26,28 @@ import { kotlin, csharp } from "@codemirror/legacy-modes/mode/clike";
 const words = s => s.split(" ");
 const C = "auto break case char const continue default do double else enum extern float for goto if inline int long return short signed sizeof static struct switch typedef union unsigned void volatile while include define ifdef ifndef endif";
 
+// A .vue file is HTML with attributes of its own, and scripts that may hold JSX.
+const vueFile = () => vue({ base: html({
+  selfClosingTags: true,
+  extraGlobalAttributes: { key: null, ref: null, is: null },
+  nestedLanguages: [["jsx", jsxLanguage], ["tsx", tsxLanguage]].map(([lang, l]) => ({ tag: "script", attrs: a => a.lang === lang, parser: l.parser })),
+}) });
+const BARE = /^v-(else|pre|once|cloak)$/; // take no value
+const DIRECTIVES = words("v-if v-else-if v-else v-for v-show v-model v-bind v-on v-slot v-html v-text v-pre v-once v-memo v-cloak @click @input @change @submit.prevent @keydown.enter :key :class :style :disabled").map(label => ({
+  label, type: "property",
+  apply(view, completion, from, to) {
+    const full = BARE.test(label) || view.state.sliceDoc(to, to + 1) === "=";
+    snippet(full ? label : label + '="${}"')(view, completion, from, to);
+  },
+}));
+function directives(ctx) {
+  const word = ctx.matchBefore(/(?:v-|[@:])[\w.-]*$/);
+  if (!word || !/\s/.test(ctx.state.sliceDoc(word.from - 1, word.from)) || !inside(ctx.state, ctx.pos, /^(OpenTag|SelfClosingTag)$/) || inside(ctx.state, ctx.pos, /AttributeValue$/)) return null;
+  return { from: word.from, options: DIRECTIVES, validFor: /^(?:v-|[@:])[\w.-]*$/ };
+}
+
 // check: "native" = Go standard library parser, "tree" = Lezer parser, none = highlighting only.
+// source: completes what only this language has.
 // words: "all" completes any word in the file, "member" only after a dot (the language package does the rest).
 export const LANGS = [
   { id: "text", name: "Plain Text", ext: "txt log" },
@@ -35,6 +58,7 @@ export const LANGS = [
   { id: "tsx", name: "TSX", ext: "tsx", make: () => javascript({ typescript: true, jsx: true }), check: "tree", words: "member" },
   { id: "python", name: "Python", ext: "py pyw pyi", make: python, check: "tree", words: "member" },
   { id: "html", name: "HTML", ext: "html htm", make: html, check: "tree" },
+  { id: "vue", name: "Vue", ext: "vue", make: vueFile, check: "tree", words: "member", source: directives },
   { id: "css", name: "CSS", ext: "css", make: css, check: "tree" },
   { id: "json", name: "JSON", ext: "json", make: json, check: "native", words: "all", kw: words("true false null") },
   { id: "jsonc", name: "JSON with Comments", ext: "jsonc json5", make: () => javascript(), words: "all" },

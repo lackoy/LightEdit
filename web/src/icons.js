@@ -23,7 +23,7 @@ const KINDS = new Map();
 const kind = (names, letters, back, ink = "#fff") => { for (const n of names.split(" ")) KINDS.set(n, [letters, back, ink]); };
 kind("js mjs cjs jsx", "JS", "#bd9f45", "#1e1e1e"); kind("ts tsx cts mts", "TS", "#3174c0"); kind("go mod sum", "GO", "#007d9c");
 kind("py pyw pyi ipynb", "PY", "#3a6ea5"); kind("md markdown", "M↓", "#5c6675"); kind("json jsonc json5", "{ }", "#86690a");
-kind("html htm xml vue svelte plist", "<>", "#c9471d"); kind("css scss sass less", "#", "#7443b0"); kind("sh bash zsh fish command", ">_", "#4a7a35");
+kind("html htm xml svelte plist", "<>", "#c9471d"); kind("vue", "V", "#2f7d5b"); kind("css scss sass less", "#", "#7443b0"); kind("sh bash zsh fish command", ">_", "#4a7a35");
 kind("rs", "RS", "#a2512c"); kind("java jar", "JV", "#a9621a"); kind("c h", "C", "#546a8c"); kind("cpp cc cxx hpp hh", "C+", "#546a8c"); kind("cs", "C#", "#68378f");
 kind("swift", "SW", "#d1481f"); kind("kt kts", "KT", "#7650e0"); kind("rb", "RB", "#a8281c"); kind("php", "PH", "#5b609c"); kind("lua", "LU", "#2c4a9a");
 kind("sql db sqlite", "DB", "#7a5c12"); kind("yml yaml toml ini conf cfg env properties lock gitignore", "≡", "#6a6a6a"); kind("csv tsv xlsx", "▦", "#2d7a4c");

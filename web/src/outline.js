@@ -79,13 +79,15 @@ export function outline(state, lang, tree) { // [{ name, from, deep }]
     }
   }
   const upToBlock = n => { const b = n.node.getChild("Block") || n.node.getChild("DeclarationList") || n.node.getChild("KeyframeList"); return text(n.from, b ? b.from : n.to); };
-  const opens = n => lang.id === "css" ? /Statement$|^AtRule$/.test(n.name) && n.node.getChild("Block") : PART.test(n.name) && !CODE.test(n.name)
+  const isPart = n => lang.id === "vue" && n.name === "Element" && n.node.parent?.name === "Document"; // <template>, <script>, <style>
+  const opens = n => isPart(n) || (lang.id === "css" ? /Statement$|^AtRule$/.test(n.name) && n.node.getChild("Block") : PART.test(n.name) && !CODE.test(n.name)
     && n.name !== "TypeDecl" // Go: the names are inside
-    && !(/Specifier$/.test(n.name) && !n.node.getChild("FieldDeclarationList") && !n.node.getChild("EnumeratorList")); // C: only a use of the type
+    && !(/Specifier$/.test(n.name) && !n.node.getChild("FieldDeclarationList") && !n.node.getChild("EnumeratorList"))); // C: only a use of the type
   tree.iterate({
     enter: n => {
       if (lang.id === "yaml") { if (n.name === "Pair") { const k = n.node.getChild("Key"); if (k) add(text(k.from, k.to), n.from, 0); return false; } return; }
       if (lang.id === "css") { if (n.name === "RuleSet" || n.name === "KeyframesStatement") { add(upToBlock(n), n.from, deep); return false; } if (opens(n)) { add(upToBlock(n), n.from, deep); deep++; } return; }
+      if (isPart(n)) { const tag = n.node.firstChild; add(text(tag.from, tag.to), n.from, 0); }
       if (n.name === "VariableDeclaration" || n.name === "PropertyDeclaration") { // const f = () => {}
         let name = null, any = false;
         for (const c of children(n.node)) {

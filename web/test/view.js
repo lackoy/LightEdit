@@ -41,6 +41,8 @@
   is("Swift", [await next(), outline()], ["p.swift", ["Foo", ">bar", ">baz"]]);
   is("SQL", [await next(), outline()], ["q.sql", ['"my tbl"', "by_a", "s.v"]]);
   is("JSON with comments", [await next(), outline()], ["r.jsonc", ["a", "b", "d", "e"]]);
+  is("Vue", [await next(), outline()], ["s.vue", ["<template>", '<script setup lang="ts">', ">add", ">clear", "<style scoped>"]]);
+  is("Vue has colours in its script", all(".cm-line").some(l => l.textContent.startsWith("function") && l.querySelector("span")), true);
   await next(); is("the title of a missing file", $("#bar h1").title.includes("undefined"), false); is("a missing file is said", $("#sheet").innerText, "The file does not exist.");
   let last = performance.now(), stall = 0; const beat = setInterval(() => { stall = Math.max(stall, performance.now() - last); last = performance.now(); }, 10);
   await next(); await wait(600); is("many keys", [outline().length, $("#outline p").textContent], [600, "23,400 more items not shown"]);

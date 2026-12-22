@@ -93,6 +93,12 @@ async function treeErrors(view, state, lang) {
   const out = [];
   tree.iterate({ enter(n) {
     if (out.length >= 100) return false;
+    if (lang.id === "vue") {
+      // The parser takes only one JavaScript expression here, but Vue also allows "a of list" and "a = 1; go()".
+      if (n.name === "Attribute" && /^(?:[@:#]|v-)/.test(state.sliceDoc(n.from, n.from + 2))) return false;
+      // <Link> and <Input> are components, not the HTML tags without an end.
+      if (n.name === "MismatchedCloseTag" && /^<\/\s*[A-Z]/.test(state.sliceDoc(n.from, n.from + 20))) return false;
+    }
     const missing = n.name === "MissingCloseTag";
     if (!n.type.isError && !missing && n.name !== "MismatchedCloseTag") return;
     if (missing) {
@@ -140,6 +146,7 @@ function langExtensions(lang, d) {
   return [
     support,
     lang.check ? checker(lang, d) : [],
+    lang.source ? EditorState.languageData.of(() => [{ autocomplete: lang.source }]) : [],
     lang.words ? EditorState.languageData.of(() => [{ autocomplete: wordSource(lang) }]) : [],
     lang.id === "markdown" ? EditorState.languageData.of(() => [{ autocomplete: markdownCommands }]) : [],
     indentUnit.of(["go", "c", "cpp"].includes(lang.id) ? "\t" : ["python", "java", "rust", "php", "csharp", "kotlin", "swift"].includes(lang.id) ? "    " : "  "),

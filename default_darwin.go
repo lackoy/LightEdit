@@ -20,7 +20,7 @@ import (
 )
 
 // Web pages, spreadsheets (csv), pictures (svg) and property lists keep their own apps.
-const textExts = "txt text log md markdown go js jsx mjs cjs ts tsx cts py pyw pyi css json jsonc json5 yml yaml toml xml java c h cpp cc cxx hpp hh cs rs php sql sh bash zsh rb swift kt kts lua ini conf cfg env properties diff patch"
+const textExts = "txt text log md markdown go js jsx mjs cjs ts tsx cts vue py pyw pyi css json jsonc json5 yml yaml toml xml java c h cpp cc cxx hpp hh cs rs php sql sh bash zsh rb swift kt kts lua ini conf cfg env properties diff patch"
 
 func withC(s string, f func(*C.char)) {
 	c := C.CString(s)

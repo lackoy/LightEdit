@@ -23,6 +23,7 @@ In a Markdown file, type `/` at the start of a line or after a space to insert h
 
 Known limits:
 
-- Syntax checks cover Go, JSON, JavaScript, TypeScript, Python, HTML, CSS, YAML, XML, Java, C, C++, Rust, PHP and SQL. Other languages are only coloured.
+- Syntax checks cover Go, JSON, JavaScript, TypeScript, Python, HTML, Vue, CSS, YAML, XML, Java, C, C++, Rust, PHP and SQL. Other languages are only coloured.
 - Some new syntax is wrongly marked as an error, such as JavaScript import attributes (`with { type: 'json' }`) and C `int a[static 3]`.
+- In a Vue file, `{{ }}`, scripts and plain CSS are checked. The values of `v-`, `:`, `@` and `#` attributes, SCSS and Pug are not.
 - Files over 20 MB cannot be opened. Files over 10 million characters are not checked.

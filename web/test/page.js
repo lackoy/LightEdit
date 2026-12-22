@@ -87,6 +87,15 @@
   await fresh("$\\def\\a#1{#1#1}\\a{x}$ $\\label{notice}x$"); LE.run("preview"); await wait(400);
   is("math: macros stay as text, no ids", [all(".md .bad").length, all(".md math").length, all(".md .math [id]").length], [1, 1, 0]);
 
+  // Vue
+  const vue = async t => { await fresh(t); $("#lang").value = "vue"; $("#lang").dispatchEvent(new Event("change")); await until(() => /syntax error/.test($("#problems").textContent)); return $("#problems").textContent; };
+  is("Vue: its own syntax is not an error", await vue(`<template>\n<li v-for="a of b" @click="c = 1; d()" :[k]="v" #x="{ y }">{{ a.b }}</li>\n<Link to="/">x</Link><My />\n</template>\n<script setup lang="tsx">\nconst a: X = <b>x</b>\n</script>\n<style lang="scss">\n$a: 1; .b { .c { d: $a } }\n</style>\n`), "No syntax errors");
+  is("Vue: an error in the script", (await vue("<template>\n<b/>\n</template>\n<script>\nlet a = (1\n</script>\n")).startsWith("1 syntax error. Line 5:"), true);
+  is("Vue: an error in the template", (await vue("<template>\n<b>{{ a + }}</b>\n</template>\n")).startsWith("1 syntax error. Line 2:"), true);
+  is("Vue: a tag without an end", (await vue("<template>\n<b>x\n</template>\n")).startsWith("1 syntax error. Line 2:"), true);
+  const vueTab = async t => { await fresh(""); $("#lang").value = "vue"; $("#lang").dispatchEvent(new Event("change")); await wait(100); await type(t); await wait(300); key("Tab"); await wait(100); return text(); };
+  is("Vue: Tab completes a directive", [await vueTab("<b v-mo"), await vueTab("<b @cl"), await vueTab("<b v-els")], ['<b v-model=""', '<b @click=""', "<b v-else"]);
+
   // Indentation
   const steps = () => [$(".pane.lit .cm-content").className.match(/step-(\d)/)?.[1], all(".pane.lit .cm-line").map(l => Number(l.className.match(/ind-(\d+)/)?.[1] || 0)).join("")];
   await fresh("a\n  b\n    c\n\n    d\n  e\n\nf"); is("indentation by two spaces", steps(), ["2", "01222100"]);
