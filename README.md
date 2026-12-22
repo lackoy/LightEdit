@@ -4,6 +4,8 @@ A small macOS editor for code and Markdown. Build it with `./build.sh` (Go, Node
 
 `./install.sh` also adds the `ledit` command. `ledit notes.md` opens one window over the current screen and saves to that file. A name that does not exist yet is created on the first save. `ledit -w` waits until the window closes, for example as `git config core.editor "ledit -w"`.
 
+`lcat notes.md` only shows a file, in a window made for reading: Markdown as a finished page, code in colour, and an outline of the headings or functions beside it. `E` edits the file, `M` switches Markdown to its text, the left and right arrows go through several files, and `Esc` or `Q` closes the window.
+
 The side bar shows the folder of the open file. Open a folder with `⌘O`, by dropping it on the window, or with `ledit folder`. `⌘B` hides the side bar. Typing hides it too; move the mouse towards the left edge and it slides out over the text, or press `⌘B` to keep it. Right-click in it to make a file or folder, rename (`F2`), or move to the Trash (`⌘⌫`).
 
 `⌘P` finds a file by a few letters of its name, first among the open files, then in the folder. When the side bar shows your home folder only because a file in it is open, the folders in it are not searched. `⌘L` picks the language the same way. `⌘1` to `⌘8` go to a tab and `⌘9` to the last one.

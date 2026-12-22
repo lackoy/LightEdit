@@ -127,7 +127,7 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 .md li:has(> input) { list-style: none; margin-left: -1.4em; }
 .md a { color: var(--link); }
 .md code { font: .88em var(--mono); background: var(--code); padding: .15em .35em; border-radius: 4px; }
-.md pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow: auto; line-height: 1.5; }
+.md pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow: auto; line-height: 1.5; tab-size: 4; }
 .md pre code { background: none; padding: 0; }
 .pane:not(.lit) .md code { background: var(--bar); } .pane:not(.lit) .md pre { background: var(--bar); } .pane:not(.lit) .md pre code { background: none; }
 .md blockquote { padding-left: 16px; border-left: 3px solid var(--line); color: var(--soft); }
@@ -143,3 +143,27 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (prefers-contrast: more) { :root { --soft: var(--ink); --line: var(--soft); } }
 @media (prefers-reduced-motion: reduce) { .noside #tree { transition: none; } }
+
+/* The window of lcat: the file is all there is, with an outline beside it. */
+.view #bar { gap: 10px; padding-right: 12px; }
+.view #bar h1 { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view .facts { flex: 0 1 auto; min-width: 0; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view [hidden] { display: none !important; }
+#sheet { flex: 1; min-width: 0; background: var(--lit); }
+#sheet .cm-editor { height: 100%; font-size: var(--size); }
+#sheet .cm-scroller { line-height: 1.7; }
+#sheet .cm-content { padding: 16px 0 30vh; }
+#sheet .cm-line { padding: 0 32px 0 12px; }
+#sheet .cm-gutters { padding-left: 12px; }
+#sheet .md { padding: 24px 40px 30vh; font-size: calc(var(--size) + 2px); outline: 0; }
+#sheet .md > * { max-width: 68ch; margin-left: auto; margin-right: auto; }
+#sheet .md > .remote { display: block; }
+#sheet .problem { margin: 0; padding: 40px; font-size: 15px; }
+#outline { flex: none; width: 220px; max-width: 32vw; overflow: auto; padding: 10px 8px 24px; }
+#outline button { display: block; width: 100%; height: 26px; padding: 0 8px 0 calc(10px + var(--deep, 0) * 14px); text-align: left; color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
+#outline .files { margin-bottom: 14px; }
+#outline .files button { display: flex; align-items: center; }
+#outline .files span:last-child { overflow: hidden; text-overflow: ellipsis; }
+#outline button[aria-current] { color: var(--ink); font-weight: 600; background: var(--lit); }
+#outline .mark[aria-current] { background: none; box-shadow: inset 3px 0 var(--lamp); border-radius: 0; }
+@media (max-width: 700px) { #outline { display: none; } }

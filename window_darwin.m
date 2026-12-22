@@ -5,6 +5,7 @@
 #import <WebKit/WebKit.h>
 #include "_cgo_export.h"
 
+int view = 0; // 1: the window of lcat, which only shows files
 int here = 0; // 1: opened from a terminal, shows one window over whatever is on screen
 static NSMutableArray<NSString *> *pending;
 static NSString *take(char *s) { // Go string -> NSString
@@ -31,6 +32,8 @@ static NSString *theme(NSString *set) {
     : [mode isEqual:@"light"] ? [NSAppearance appearanceNamed:NSAppearanceNameAqua] : nil;
   return mode;
 }
+
+static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/index.html?view" : here ? @"lightedit://app/index.html?here" : @"lightedit://app/index.html"]; }
 
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler>
 @property NSWindow *window;
@@ -97,7 +100,19 @@ static NSString *theme(NSString *set) {
   NSString *m = b[@"m"], *p = b[@"p"];
   NSDictionary *args = [NSJSONSerialization JSONObjectWithData:[p dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
 
-  if ([m isEqual:@"ready"]) {
+  if (view && ![@[ @"ready", @"grab", @"theme", @"browse", @"quit", @"edit", @"render" ] containsObject:m]) {
+    reply(nil, @"this window only shows files");
+    return;
+  }
+  if ([m isEqual:@"edit"]) { // from the viewer to an editor window
+    NSString *path = view ? take(goPath([args[@"fid"] intValue])) : nil;
+    NSTask *t = [NSTask new];
+    t.executableURL = NSBundle.mainBundle.executableURL;
+    t.arguments = @[ @"--here", @"--", path ?: @"" ];
+    BOOL ok = path.length && [t launchAndReturnError:nil];
+    reply(@"{}", nil);
+    if (ok) [NSApp terminate:nil];
+  } else if ([m isEqual:@"ready"]) {
     self.ready = YES;
     NSArray *list = pending ?: @[];
     pending = nil;
@@ -212,7 +227,7 @@ static NSString *theme(NSString *set) {
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w {
   self.ready = NO;
   self.mayLoad = YES;
-  [w loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:here ? @"lightedit://app/index.html?here" : @"lightedit://app/index.html"]]];
+  [w loadRequest:[NSURLRequest requestWithURL:home()]];
 }
 
 // ---- closing asks the page about unsaved files first ----
@@ -241,6 +256,22 @@ static NSString *theme(NSString *set) {
   [m addItemWithTitle:@"LightEdit 가리기" action:@selector(hide:) keyEquivalent:@"h"];
   [m addItem:NSMenuItem.separatorItem];
   [m addItemWithTitle:@"LightEdit 종료" action:@selector(terminate:) keyEquivalent:@"q"];
+  if (view) {
+    m = [self menu:@"파일" in:bar];
+    [self add:@"편집기로 열기" run:@"edit" key:@"e" mods:cmd to:m];
+    [self add:@"닫기" run:@"close" key:@"w" mods:cmd to:m];
+    m = [self menu:@"편집" in:bar];
+    [m addItemWithTitle:@"복사" action:@selector(copy:) keyEquivalent:@"c"];
+    [m addItemWithTitle:@"붙여넣기" action:@selector(paste:) keyEquivalent:@"v"]; // for the search field
+    [m addItemWithTitle:@"모두 선택" action:@selector(selectAll:) keyEquivalent:@"a"];
+    [self add:@"찾기" run:@"find" key:@"f" mods:cmd to:m];
+    m = [self menu:@"보기" in:bar];
+    [self add:@"글자 크게" run:@"bigger" key:@"=" mods:cmd to:m];
+    [self add:@"글자 작게" run:@"smaller" key:@"-" mods:cmd to:m];
+    [self add:@"원래 크기" run:@"actual" key:@"0" mods:cmd to:m];
+    NSApp.mainMenu = bar;
+    return;
+  }
   m = [self menu:@"파일" in:bar];
   [self add:@"새 파일" run:@"new" key:@"n" mods:cmd to:m];
   [self add:@"열기…" run:@"open" key:@"o" mods:cmd to:m];
@@ -284,7 +315,7 @@ static NSString *theme(NSString *set) {
   // Always opens tall: as many lines as the screen can hold, next to the side bar
   // and about 60 columns of code.
   NSSize room = NSScreen.mainScreen.visibleFrame.size;
-  NSRect r = NSMakeRect(0, 0, MIN(760, room.width * 0.95), MIN(1200, room.height));
+  NSRect r = NSMakeRect(0, 0, MIN(view ? 980 : 760, room.width * 0.95), MIN(1200, room.height));
   Page *page = [[Page alloc] initWithFrame:r configuration:cfg];
   page.app = self;
   page.navigationDelegate = self;
@@ -304,7 +335,7 @@ static NSString *theme(NSString *set) {
   // Come to the space in use, full screen ones included, instead of switching to the desktop.
   if (here) self.window.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
   self.mayLoad = YES;
-  [page loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:here ? @"lightedit://app/index.html?here" : @"lightedit://app/index.html"]]];
+  [page loadRequest:[NSURLRequest requestWithURL:home()]];
   [self.window makeKeyAndOrderFront:nil];
   [self.window makeFirstResponder:page];
 }

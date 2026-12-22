@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds LightEdit, puts it in ~/Applications and adds the "ledit" command to ~/.local/bin.
+# Builds LightEdit, puts it in ~/Applications and adds the "ledit" and "lcat" commands to ~/.local/bin.
 set -e
 cd "$(dirname "$0")"
 ./build.sh
@@ -56,7 +56,30 @@ nohup "$app" --here -- "$@" >/dev/null 2>&1 &
 E
 chmod +x "$bin/.ledit-new"
 mv -f "$bin/.ledit-new" "$bin/ledit"
+
+cat > "$bin/.lcat-new" <<'E'
+#!/bin/sh
+usage="usage: lcat [--] file ...
+  Shows files in a window and changes nothing.
+  E edits the file, M shows Markdown as text, Esc or Q closes the window."
+app="$HOME/.local/share/lightedit/ledit.app/Contents/MacOS/LightEdit"
+[ -x "$app" ] || { echo "lcat: $app not found. Run install.sh again." >&2; exit 1; }
+case "$1" in
+  -h|--help) echo "$usage"; exit 0 ;;
+  --) shift ;;
+  -*) echo "lcat: unknown option $1 (for a file, use: lcat -- $1)" >&2; exit 2 ;;
+esac
+[ $# -gt 0 ] || { echo "$usage" >&2; exit 2; }
+for f; do
+  if [ -d "$f" ]; then echo "lcat: $f is a folder" >&2; exit 1; fi
+  if [ ! -e "$f" ]; then echo "lcat: $f does not exist" >&2; exit 1; fi
+  if [ ! -r "$f" ]; then echo "lcat: $f cannot be read" >&2; exit 1; fi
+done
+nohup "$app" --view -- "$@" >/dev/null 2>&1 &
+E
+chmod +x "$bin/.lcat-new"
+mv -f "$bin/.lcat-new" "$bin/lcat"
 case ":$PATH:" in
-  *":$bin:"*) echo "ledit is ready" ;;
-  *) echo "ledit is installed. Add $bin to your PATH to use it." ;;
+  *":$bin:"*) echo "ledit and lcat are ready" ;;
+  *) echo "ledit and lcat are installed. Add $bin to your PATH to use them." ;;
 esac

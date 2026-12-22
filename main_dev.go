@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"log"
@@ -15,6 +16,7 @@ import (
 )
 
 func main() {
+	addr := "127.0.0.1:" + cmp.Or(os.Getenv("PORT"), "4173")
 	// Never the real Trash, and slow enough to see what happens meanwhile.
 	bin, err := os.MkdirTemp("", "lightedit-trash-")
 	if err != nil {
@@ -37,7 +39,7 @@ func main() {
 		w.Write(data)
 	})
 	http.HandleFunc("POST /call/{m}", func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != "127.0.0.1:4173" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+		if r.Host != addr || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -49,7 +51,7 @@ func main() {
 				list = append(list, app.openNamed(a))
 			}
 			w.Write(toJSON(list))
-		case "grab", "theme":
+		case "grab", "theme", "edit", "quit", "browse":
 			w.Write([]byte("{}"))
 		case "confirm":
 			w.Write([]byte("1"))
@@ -65,5 +67,5 @@ func main() {
 			w.Write(toJSON(app.call(m, body)))
 		}
 	})
-	log.Fatal(http.ListenAndServe("127.0.0.1:4173", nil))
+	log.Fatal(http.ListenAndServe(addr, nil))
 }

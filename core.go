@@ -434,6 +434,15 @@ func (c *core) dir(fid int) string {
 	return ""
 }
 
+func (c *core) path(fid int) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f := c.files[fid]; f != nil {
+		return f.path
+	}
+	return ""
+}
+
 // call answers one request from the page.
 func (c *core) call(method string, body []byte) any {
 	var p params

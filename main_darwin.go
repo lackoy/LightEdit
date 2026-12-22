@@ -8,7 +8,7 @@ package main
 #include <stdlib.h>
 void runApp(void);
 void addPending(const char *path);
-extern int here;
+extern int here, view;
 */
 import "C"
 
@@ -32,6 +32,8 @@ func main() {
 				files = true
 			case "--here": // started by the ledit command
 				C.here = 1
+			case "--view": // started by the lcat command
+				C.here, C.view = 1, 1
 			case "--set-default", "--undo-default":
 				os.Exit(defaultApp(a == "--undo-default"))
 			}
@@ -95,6 +97,9 @@ func goTrashQuestion(id, unsaved C.int) *C.char {
 
 //export goTrash
 func goTrash(id C.int) *C.char { return C.CString(string(toJSON(app.remove(int(id))))) }
+
+//export goPath
+func goPath(fid C.int) *C.char { return C.CString(app.path(int(fid))) }
 
 //export goDir
 func goDir(fid C.int) *C.char { return C.CString(app.dir(int(fid))) }
