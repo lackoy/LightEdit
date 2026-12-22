@@ -145,6 +145,23 @@ static NSString *theme(NSString *set) {
     [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
       reply([NSString stringWithFormat:@"%ld", (long)(r - NSAlertFirstButtonReturn)], nil);
     }];
+  } else if ([m isEqual:@"trash"]) { // asked here, so that no page code can skip the question
+    int id = [args[@"id"] intValue];
+    char *q = goTrashQuestion(id, [args[@"unsaved"] intValue]);
+    if (!q) { reply(@"{\"err\":\"파일을 찾을 수 없습니다.\"}", nil); return; }
+    NSArray *text = [NSJSONSerialization JSONObjectWithData:[take(q) dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    NSAlert *a = [NSAlert new];
+    a.messageText = text[0];
+    a.informativeText = text[1];
+    [a addButtonWithTitle:@"휴지통으로 이동"];
+    [a addButtonWithTitle:@"취소"].keyEquivalent = @"\033";
+    [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+      if (r != NSAlertFirstButtonReturn) { reply(@"{\"cancel\":true}", nil); return; }
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *done = take(goTrash(id));
+        dispatch_async(dispatch_get_main_queue(), ^{ reply(done, nil); });
+      });
+    }];
   } else if ([m isEqual:@"browse"]) {
     NSString *u = [args[@"url"] isKindOfClass:NSString.class] ? take(goWebLink((char *)[args[@"url"] UTF8String])) : nil;
     if (u) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:u]];
@@ -154,14 +171,15 @@ static NSString *theme(NSString *set) {
     reply(@"{}", nil);
     [NSApp terminate:nil];
   } else { // off the main thread; a slow preview or check must not hold up saving
-    static dispatch_queue_t files, preview, checks;
+    static dispatch_queue_t files, preview, checks, folders;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
       files = dispatch_queue_create("lightedit.files", DISPATCH_QUEUE_SERIAL);
       preview = dispatch_queue_create("lightedit.preview", DISPATCH_QUEUE_SERIAL);
       checks = dispatch_queue_create("lightedit.checks", DISPATCH_QUEUE_SERIAL);
+      folders = dispatch_queue_create("lightedit.folders", DISPATCH_QUEUE_SERIAL); // may be on a slow volume
     });
-    dispatch_queue_t q = [m isEqual:@"render"] ? preview : [m isEqual:@"lint"] ? checks : files;
+    dispatch_queue_t q = [m isEqual:@"render"] ? preview : [m isEqual:@"lint"] ? checks : [m isEqual:@"list"] ? folders : files;
     dispatch_async(q, ^{
       NSString *r = take(goCall((char *)m.UTF8String, (char *)p.UTF8String));
       dispatch_async(dispatch_get_main_queue(), ^{ reply(r, nil); });
@@ -321,7 +339,7 @@ int setApp(const char *type, const char *app) {
     [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:[NSURL fileURLWithPath:@(app)] toOpenContentType:t completionHandler:^(NSError *e) {
       dispatch_async(dispatch_get_main_queue(), ^{ ok = e == nil; });
     }];
-    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:20];
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:600];
     while (ok < 0 && end.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
     return ok == 1;
   }

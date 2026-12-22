@@ -1,9 +1,10 @@
 // LightEdit: a small editor for code and Markdown.
 //
 // core.go holds everything that does not depend on the window: files, Markdown
-// rendering and syntax checks. The page never names a path. It only knows file
-// numbers handed out here for files the user picked, so page code cannot read
-// or write anything else.
+// rendering and syntax checks. The page never names a path. It only knows numbers
+// handed out here: for files the user opened, and for what is in the folders of
+// the side bar. That is the folder the user opened, or the one an opened file is
+// in. Links that lead out of those folders open a single file, never a folder.
 package main
 
 import (
@@ -43,6 +44,8 @@ type file struct {
 	size int64
 	eol  string
 	bom  bool
+
+	linked bool // reached through a link that leaves the side bar folders
 }
 
 type core struct {
@@ -55,7 +58,8 @@ type core struct {
 
 	ids   map[string]int // side bar entries, see node
 	paths map[int]string
-	top   string // the folder the user opened
+	top   string   // the folder the user opened
+	tops  []string // every folder shown at the top of the side bar
 }
 
 var app = &core{files: map[int]*file{}, drafts: map[int]params{}}
@@ -80,6 +84,7 @@ type result struct {
 	Dir      string `json:"dir,omitempty"`
 	Err      string `json:"err,omitempty"`
 	Conflict bool   `json:"conflict,omitempty"`
+	Gone     bool   `json:"gone,omitempty"` // the file was removed or renamed elsewhere
 	Cancel   bool   `json:"cancel,omitempty"`
 }
 
@@ -106,10 +111,10 @@ func realPath(p string) (string, error) {
 	}
 	for range 40 {
 		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r, nil
+			return spelled(r), nil
 		}
 		if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
-			p = filepath.Join(dir, filepath.Base(p))
+			p = filepath.Join(spelled(dir), filepath.Base(p))
 		}
 		target, err := os.Readlink(p)
 		if err != nil {
@@ -166,8 +171,21 @@ func (c *core) restore() []opened {
 	}
 	for _, id := range slices.Sorted(maps.Keys(files)) {
 		f := files[id]
+		top, tops := c.top, c.tops
 		o := c.load(f.path)
 		d, hasDraft := byFile[id]
+		if o.Top != nil { // a folder has taken the place of the file
+			c.top, c.tops = top, tops
+			if hasDraft {
+				d.Fid = 0
+				c.restored = append(c.restored, d)
+				out = append(out, opened{Name: filepath.Base(f.path), Draft: &d.Text, Lang: d.Lang})
+			}
+			continue
+		}
+		if n := c.files[o.Fid]; n != nil {
+			n.linked = f.linked
+		}
 		if o.Err != "" && (hasDraft || f.mod.IsZero()) {
 			o = c.create(f.path)
 		}
@@ -271,7 +289,11 @@ func (c *core) save(p params) result {
 	if f == nil {
 		return result{Err: "열린 파일이 아닙니다."}
 	}
-	if st, err := os.Stat(f.path); err == nil && !p.Force && (!st.ModTime().Equal(f.mod) || st.Size() != f.size) {
+	st, err := os.Stat(f.path)
+	if errors.Is(err, fs.ErrNotExist) && !p.Force && !f.mod.IsZero() {
+		return result{Conflict: true, Gone: true}
+	}
+	if err == nil && !p.Force && (!st.ModTime().Equal(f.mod) || st.Size() != f.size) {
 		return result{Conflict: true}
 	}
 	if err := f.write(p.Text); err != nil {
@@ -424,7 +446,7 @@ func (c *core) call(method string, body []byte) any {
 	case "folder": // the one an open file is in
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if f := c.files[p.Fid]; f != nil {
+		if f := c.files[p.Fid]; f != nil && !f.linked {
 			return c.topFolder(filepath.Dir(f.path))
 		}
 		return node{}
@@ -434,8 +456,8 @@ func (c *core) call(method string, body []byte) any {
 		return c.add(p)
 	case "rename":
 		return c.rename(p)
-	case "trash":
-		return c.remove(p.ID)
+	case "inside":
+		return c.inside(p.ID)
 	case "openNode":
 		return []opened{c.openNode(p.ID)}
 	case "restored":

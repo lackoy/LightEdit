@@ -5,6 +5,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -41,6 +42,10 @@ func main() {
 			w.Write([]byte("1"))
 		case "openDialog":
 			w.Write([]byte("[]"))
+		case "trash": // the real window asks first
+			var p params
+			json.Unmarshal(body, &p)
+			w.Write(toJSON(app.remove(p.ID)))
 		case "saveDialog":
 			w.Write(toJSON(result{Cancel: true}))
 		default:

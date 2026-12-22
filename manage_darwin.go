@@ -5,15 +5,29 @@ package main
 #cgo LDFLAGS: -framework Foundation
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/param.h>
+static char *diskPath(const char *dir) {
+  char out[MAXPATHLEN];
+  int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (fd < 0) return NULL;
+  int r = fcntl(fd, F_GETPATH, out);
+  close(fd);
+  return r < 0 ? NULL : strdup(out);
+}
 char *moveToTrash(const char *path);
 */
 import "C"
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -53,10 +67,63 @@ func renameNew(from, to string) error {
 	return err
 }
 
+// spelled returns the path the way the disk spells it. Upper and lower case and
+// the two ways to store Korean letters all open the same file.
+func spelled(path string) string {
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	st, err := os.Lstat(path)
+	if err != nil {
+		return path
+	}
+	if st.IsDir() {
+		return diskPath(path)
+	}
+	dir = diskPath(dir)
+	d, err := os.Open(dir)
+	if err != nil {
+		return path
+	}
+	defer d.Close()
+	names, _ := d.Readdirnames(-1)
+	if slices.Contains(names, name) {
+		return filepath.Join(dir, name)
+	}
+	found := ""
+	for _, n := range names {
+		if s, err := os.Lstat(filepath.Join(dir, n)); err == nil && os.SameFile(s, st) && (found == "" || strings.EqualFold(n, name)) {
+			found = n
+		}
+	}
+	if found == "" {
+		found = name
+	}
+	return filepath.Join(dir, found)
+}
+
+// diskPath asks the system for the path of a folder.
+func diskPath(dir string) string {
+	p := C.CString(dir)
+	defer C.free(unsafe.Pointer(p))
+	if r := C.diskPath(p); r != nil {
+		defer C.free(unsafe.Pointer(r))
+		return C.GoString(r)
+	}
+	return dir
+}
+
+type moved struct {
+	Fid  int    `json:"fid"`
+	Name string `json:"name"`
+	Dir  string `json:"dir"`
+}
+
 type changed struct {
 	ID   int    `json:"id,omitempty"`
 	Name string `json:"name,omitempty"`
 	Err  string `json:"err,omitempty"`
+
+	Moved []moved `json:"moved,omitempty"` // open files with a new path
+	Fids  []int   `json:"fids,omitempty"`  // open files in it
 }
 
 func badName(name string) string {
@@ -65,8 +132,6 @@ func badName(name string) string {
 		return "이름을 입력하세요."
 	case strings.ContainsAny(name, "/\x00"):
 		return "이름에 /는 쓸 수 없습니다."
-	case len(name) > 255:
-		return "이름이 너무 깁니다."
 	}
 	return ""
 }
@@ -74,6 +139,9 @@ func badName(name string) string {
 func taken(name string, err error) string {
 	if errors.Is(err, fs.ErrExist) {
 		return name + ": 같은 이름이 이미 있습니다."
+	}
+	if errors.Is(err, syscall.ENAMETOOLONG) {
+		return "이름이 너무 깁니다."
 	}
 	return explain(name, err)
 }
@@ -83,7 +151,7 @@ func (c *core) add(p params) changed {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	parent, ok := c.paths[p.ID]
-	if !ok {
+	if !ok || !within(parent, c.tops) {
 		return changed{Err: "폴더를 찾을 수 없습니다."}
 	}
 	if msg := badName(p.Name); msg != "" {
@@ -105,46 +173,104 @@ func (c *core) add(p params) changed {
 	return changed{ID: c.node(path, p.Dir).ID, Name: p.Name}
 }
 
+// entry finds a side bar entry that may be renamed or removed. That leaves out the
+// top folder itself. Real is where the entry is with links in its folders
+// followed; a link itself stays a link.
+func (c *core) entry(id int) (path, real string, ok bool) {
+	path, ok = c.paths[id]
+	if !ok || !within(filepath.Dir(path), c.tops) {
+		return "", "", false
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	return path, filepath.Join(dir, filepath.Base(path)), err == nil
+}
+
 func (c *core) rename(p params) changed {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	from, ok := c.paths[p.ID]
+	from, real, ok := c.entry(p.ID)
 	if !ok {
 		return changed{Err: "파일을 찾을 수 없습니다."}
 	}
 	if msg := badName(p.Name); msg != "" {
 		return changed{Err: msg}
 	}
-	to := filepath.Join(filepath.Dir(from), p.Name)
+	to, realTo := filepath.Join(filepath.Dir(from), p.Name), filepath.Join(filepath.Dir(real), p.Name)
 	if err := renameNew(from, to); err != nil {
 		return changed{Err: taken(p.Name, err)}
 	}
-	// Open files keep saving to the right place.
-	moved := func(path string) string {
-		if rest, ok := strings.CutPrefix(path, from); ok && (rest == "" || rest[0] == '/') {
-			return to + rest
+	swap := func(path, from, to string) string {
+		if under(path, from) {
+			return to + path[len(from):]
 		}
 		return path
 	}
-	for _, f := range c.files {
-		f.path = moved(f.path)
+	out := changed{ID: p.ID, Name: p.Name}
+	// Open files keep saving to the right place.
+	for fid, f := range c.files {
+		if now := swap(f.path, real, realTo); now != f.path {
+			f.path = now
+			out.Moved = append(out.Moved, moved{fid, filepath.Base(now), filepath.Dir(now)})
+		}
 	}
-	c.top = moved(c.top)
+	c.top = swap(c.top, real, realTo)
+	for i, t := range c.tops {
+		c.tops[i] = swap(t, real, realTo)
+	}
 	c.ids = map[string]int{}
 	for id, path := range c.paths {
-		c.paths[id] = moved(path)
+		c.paths[id] = swap(swap(path, from, to), real, realTo)
 		c.ids[c.paths[id]] = id
 	}
-	return changed{ID: p.ID, Name: p.Name}
+	return out
 }
 
-func (c *core) remove(id int) changed {
+// inside lists the open files that go along when an entry is removed.
+func (c *core) inside(id int) changed {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	path, ok := c.paths[id]
+	_, real, ok := c.entry(id)
 	if !ok {
 		return changed{Err: "파일을 찾을 수 없습니다."}
 	}
+	out := changed{ID: id}
+	for fid, f := range c.files {
+		if under(f.path, real) {
+			out.Fids = append(out.Fids, fid)
+		}
+	}
+	return out
+}
+
+// trashQuestion is what the window asks before remove. The page cannot skip it.
+func (c *core) trashQuestion(id, unsaved int) (title, detail string, ok bool) {
+	c.mu.Lock()
+	path, _, ok := c.entry(id)
+	c.mu.Unlock()
+	if !ok {
+		return "", "", false
+	}
+	kind := " 파일을"
+	if st, err := os.Lstat(path); err == nil && st.IsDir() {
+		kind, detail = " 폴더를", "폴더 안의 모든 파일도 함께 옮깁니다. "
+	}
+	if unsaved > 0 {
+		detail += fmt.Sprintf("저장하지 않은 파일 %d개의 바뀐 내용은 사라집니다.", unsaved)
+	} else {
+		detail += "휴지통에서 되돌릴 수 있습니다."
+	}
+	return filepath.Base(path) + kind + " 휴지통으로 옮길까요?", detail, true
+}
+
+// remove is called by the window after the user agreed, never by the page.
+func (c *core) remove(id int) changed {
+	c.mu.Lock()
+	path, _, ok := c.entry(id)
+	c.mu.Unlock()
+	if !ok {
+		return changed{Err: "파일을 찾을 수 없습니다."}
+	}
+	// This can take long, so other work must not wait for it.
 	if err := trash(path); err != nil {
 		return changed{Err: "휴지통으로 옮기지 못했습니다. " + err.Error()}
 	}

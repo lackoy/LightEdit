@@ -84,6 +84,18 @@ func goSaveAs(path, body *C.char) *C.char {
 	return C.CString(string(toJSON(app.saveAs(C.GoString(path), p))))
 }
 
+//export goTrashQuestion
+func goTrashQuestion(id, unsaved C.int) *C.char {
+	title, detail, ok := app.trashQuestion(int(id), int(unsaved))
+	if !ok {
+		return nil
+	}
+	return C.CString(string(toJSON([]string{title, detail})))
+}
+
+//export goTrash
+func goTrash(id C.int) *C.char { return C.CString(string(toJSON(app.remove(int(id))))) }
+
 //export goDir
 func goDir(fid C.int) *C.char { return C.CString(app.dir(int(fid))) }
 

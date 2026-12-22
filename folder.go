@@ -40,6 +40,9 @@ func (c *core) node(path string, dir bool) node {
 }
 
 func (c *core) topFolder(path string) *node {
+	if !slices.Contains(c.tops, path) {
+		c.tops = append(c.tops, path)
+	}
 	n := c.node(path, true)
 	n.Path = path
 	return &n
@@ -48,9 +51,13 @@ func (c *core) topFolder(path string) *node {
 func (c *core) list(id int) listing {
 	c.mu.Lock()
 	dir, ok := c.paths[id]
+	tops := slices.Clone(c.tops)
 	c.mu.Unlock()
 	if !ok {
 		return listing{Err: "폴더를 찾을 수 없습니다."}
+	}
+	if !within(dir, tops) {
+		return listing{Err: "폴더 밖을 가리키는 링크입니다."}
 	}
 	found, err := os.ReadDir(dir)
 	if err != nil {
@@ -102,5 +109,25 @@ func (c *core) openNode(id int) opened {
 	if !ok {
 		return opened{Err: "파일을 찾을 수 없습니다."}
 	}
-	return c.load(path)
+	if st, err := os.Stat(path); err == nil && st.IsDir() {
+		return opened{Err: filepath.Base(path) + ": 이제 폴더입니다. 목록을 새로 고치세요."}
+	}
+	o := c.load(path)
+	if f := c.files[o.Fid]; f != nil {
+		f.linked = !within(f.path, c.tops)
+	}
+	return o
+}
+
+// within tells whether a path, with links followed, is in one of the folders.
+func within(path string, tops []string) bool {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(tops, func(top string) bool { return under(real, top) })
+}
+
+func under(path, top string) bool {
+	return path == top || strings.HasPrefix(path, strings.TrimSuffix(top, "/")+"/")
 }

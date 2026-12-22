@@ -1,4 +1,4 @@
-import { EditorState, Compartment, Annotation, Prec } from "@codemirror/state";
+import { EditorState, Text, Compartment, Annotation, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, placeholder, rectangularSelection } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
 import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, indentUnit, syntaxTree, syntaxTreeAvailable, language, DocInput } from "@codemirror/language";
@@ -507,7 +507,8 @@ async function save(d, as) {
   else {
     r = await call("save", { fid: d.fid, text: content });
     if (r.conflict) {
-      const c = await ask(`${d.name} 파일이 다른 곳에서 바뀌었습니다`, "덮어쓰면 다른 곳에서 바뀐 내용이 사라집니다.", ["취소", "덮어쓰기"]);
+      const c = r.gone ? await ask(`${d.name} 파일이 없어졌습니다`, "다른 곳에서 지우거나 이름을 바꿨습니다. 저장하면 이 이름으로 다시 만듭니다.", ["취소", "다시 만들기"])
+        : await ask(`${d.name} 파일이 다른 곳에서 바뀌었습니다`, "덮어쓰면 다른 곳에서 바뀐 내용이 사라집니다.", ["취소", "덮어쓰기"]);
       if (c !== 1) return false;
       r = await call("save", { fid: d.fid, text: content, force: true });
     }
@@ -558,6 +559,9 @@ const quit = () => guarded(async () => {
 // ---------- folders ----------
 let top = null, drawing = 0; // { id, name, path, picked }
 const unfolded = new Set(); // paths
+let wantFocus = null, marked = null; // paths
+const nodes = () => [...$("tree").querySelectorAll(".node")];
+const focusNode = path => nodes().find(b => b.path === path)?.focus();
 const sideOn = () => !document.body.classList.contains("noside");
 const pathOf = d => d.fid ? d.dir.replace(/\/$/, "") + "/" + d.name : null;
 
@@ -592,21 +596,27 @@ async function branch(id, path, deep) {
     if (e.dir) {
       const open = unfolded.has(b.path);
       b.setAttribute("aria-expanded", String(open));
-      b.addEventListener("click", () => { if (!unfolded.delete(b.path)) unfolded.add(b.path); drawTree(); });
+      b.addEventListener("click", () => { b.focus(); if (!unfolded.delete(b.path)) unfolded.add(b.path); drawTree(); });
       if (open) li.append(await branch(e.id, b.path, deep + 1));
-    } else b.addEventListener("click", () => guarded(async () => opened(await call("openNode", { id: e.id }))));
+    } else b.addEventListener("click", ev => guarded(async () => {
+      opened(await call("openNode", { id: e.id }));
+      if (ev.detail === 1) focusNode(b.path); // one click keeps the keys in the tree; Enter and a double click go to the text
+    }));
     ul.append(li);
   }
   if (r.more) ul.append(el("p", "", `항목 ${r.more}개는 표시하지 않음`));
   return ul;
 }
 async function drawTree() {
+  try { await redraw(); } catch (e) { notice("폴더를 표시하지 못했습니다: " + e.message); }
+}
+async function redraw() {
   const box = $("tree"), run = ++drawing;
   if (!sideOn() || naming) return;
   if (!top) { box.replaceChildren(el("p", "", "파일이나 폴더를 열면 여기에 폴더 구조가 보입니다.")); return; }
   const list = await branch(top.id, top.path, 0);
   if (run !== drawing || naming) return; // a newer one is on its way
-  const head = el("header"), name = el("h2", "", top.name), focus = box.contains(document.activeElement) && document.activeElement.path, y = box.scrollTop;
+  const head = el("header"), name = el("h2", "", top.name), focus = wantFocus || box.contains(document.activeElement) && document.activeElement.path, y = box.scrollTop;
   name.title = top.path;
   head.append(name);
   for (const [label, icon, dir] of [["새 파일", newFile, false], ["새 폴더", newFolder, true]]) {
@@ -616,34 +626,36 @@ async function drawTree() {
   }
   box.replaceChildren(head, list);
   box.scrollTop = y;
-  if (focus) [...box.querySelectorAll(".node")].find(b => b.path === focus)?.focus();
+  wantFocus = null;
+  if (focus) focusNode(focus);
   markTree();
 }
 // ---------- new, rename, trash ----------
 let naming = false; // a name is being typed, so the tree must stay as it is
-function typeName(put, value, label, done) { // done(name) returns an error text, or nothing when it worked
+function typeName(put, value, label, done, back, after) { // done(name) returns an error text, or nothing when it worked
   const box = el("div", "naming"), input = el("input");
   input.value = value; input.setAttribute("aria-label", label); input.spellcheck = false;
   box.append(input);
   naming = true;
   put(box);
+  if (!input.isConnected) { naming = false; return; }
   input.focus();
   const dot = value.lastIndexOf(".");
   input.setSelectionRange(0, dot > 0 ? dot : value.length);
   let over = false, working = false;
-  const end = () => { if (over) return; over = true; naming = false; drawTree(); };
+  const end = focus => { if (over) return; over = true; naming = false; if (focus) wantFocus = focus; drawTree(); };
   input.addEventListener("keydown", async e => {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229 || working) return; // Enter that only finishes a Korean letter
-    if (e.key === "Escape") { end(); editPane().view.focus(); }
+    if (e.key === "Escape") end(back);
     if (e.key !== "Enter") return;
     e.preventDefault();
     const name = input.value.trim();
-    if (!name || name === value) { end(); return; }
+    if (!name || name === value) { end(back); return; }
     working = true;
     const err = await done(name).catch(e => e.message);
     working = false;
-    if (err) { notice(err); input.classList.add("wrong"); input.focus(); } else end();
+    if (err) { notice(err); input.classList.add("wrong"); input.focus(); } else end(after?.(name));
   });
   input.addEventListener("blur", () => { if (!working) end(); });
 }
@@ -660,43 +672,54 @@ async function addNode(id, path, dir) {
       if (r.err) return r.err;
       if (dir) unfolded.add(pathIn(path, name));
       else setTimeout(async () => opened(await call("openNode", { id: r.id })));
-    });
+    }, path, name => dir ? pathIn(path, name) : null);
 }
 const inPath = (path, folder) => path === folder || !!path?.startsWith(folder + "/");
 function renameNode(b) {
-  if (naming) return;
+  b = !naming && nodes().find(n => n.path === b.path); // the tree may have been drawn again since
+  if (!b) return;
   const from = b.path, to = name => pathIn(b.parentPath, name);
   typeName(box => { box.style.setProperty("--deep", b.style.getPropertyValue("--deep")); b.replaceWith(box); }, b.node.name, "새 이름", async name => {
     const r = await call("rename", { id: b.node.id, name });
     if (r.err) return r.err;
-    for (const d of docs) {
-      const at = pathOf(d);
-      if (!inPath(at, from)) continue;
-      const now = to(name) + at.slice(from.length), cut = now.lastIndexOf("/"), old = forName(d.name);
-      d.dir = now.slice(0, cut) || "/"; d.name = now.slice(cut + 1);
+    for (const m of r.moved || []) {
+      const d = docs.find(d => d.fid === m.fid);
+      if (!d) continue;
+      const old = forName(d.name);
+      d.dir = m.dir; d.name = m.name;
       if (forName(d.name) !== old) setLang(d, forName(d.name));
     }
     for (const p of [...unfolded]) if (inPath(p, from)) { unfolded.delete(p); unfolded.add(to(name) + p.slice(from.length)); }
     render();
-  });
+  }, from, to);
 }
 const trashNode = b => guarded(async () => {
-  const gone = docs.filter(d => inPath(pathOf(d), b.path)), unsaved = gone.filter(isDirty).length;
-  const c = await ask(`${b.node.name}${b.node.dir ? " 폴더를" : " 파일을"} 휴지통으로 옮길까요?`,
-    (b.node.dir ? "폴더 안의 모든 파일도 함께 옮깁니다. " : "") + (unsaved ? `저장하지 않은 파일 ${unsaved}개의 바뀐 내용은 사라집니다.` : "휴지통에서 되돌릴 수 있습니다."), ["휴지통으로 이동", "취소"]);
-  if (c !== 0) return;
-  const r = await call("trash", { id: b.node.id });
+  const has = await call("inside", { id: b.node.id });
+  if (has.err) { notice(has.err); drawTree(); return; }
+  const gone = docs.filter(d => has.fids?.includes(d.fid)), before = new Map(gone.map(d => [d, text(d)]));
+  const r = await call("trash", { id: b.node.id, unsaved: gone.filter(isDirty).length });
+  if (r.cancel) { focusNode(b.path); return; }
   if (r.err) { await ask("옮기지 못했습니다", r.err, ["확인"]); return; }
-  for (const d of docs.filter(d => gone.includes(d))) {
-    call("draft", { key: d.key, clean: true });
-    clearTimeout(d.draftTimer);
-    docs.splice(docs.indexOf(d), 1);
+  let kept = 0;
+  for (const d of gone) {
+    if (!docs.includes(d)) continue;
     call("close", { fid: d.fid });
+    if (!text(d).eq(before.get(d))) { // typed while the file was on its way
+      Object.assign(d, { fid: 0, dir: "", saved: Text.empty });
+      sendDraft(d);
+      kept++;
+      continue;
+    }
+    clearTimeout(d.draftTimer);
+    call("draft", { key: d.key, clean: true });
+    docs.splice(docs.indexOf(d), 1);
   }
   if (!docs.length) { untitled = 0; addDoc({}); }
-  for (const p of panes) if (!p.preview && gone.includes(p.doc)) show(p, docs[0]);
+  for (const p of panes) if (!p.preview && !docs.includes(p.doc)) show(p, docs[0]);
   unfolded.delete(b.path);
-  notice(`${b.node.name} 휴지통으로 옮김`);
+  notice(kept ? `${b.node.name} 휴지통으로 옮김. 그동안 입력한 내용은 새 문서로 남겨 둠` : `${b.node.name} 휴지통으로 옮김`);
+  const all = nodes(), at = all.findIndex(n => n.path === b.path);
+  wantFocus = (all.slice(at + 1).find(n => !inPath(n.path, b.path)) || all[at - 1])?.path;
   render(); schedulePreview(0); drawTree();
 });
 function nodeMenu(x, y, b) {
@@ -730,10 +753,10 @@ $("tree").addEventListener("contextmenu", e => {
 });
 
 function markTree() {
-  const path = pathOf(current());
+  const path = pathOf(current()), fresh = path !== marked;
   for (const b of $("tree").querySelectorAll(".node")) {
     const on = b.path === path;
-    if (on && !b.classList.contains("on")) b.scrollIntoView({ block: "nearest" });
+    if (on && fresh) { b.scrollIntoView({ block: "nearest" }); marked = path; } // otherwise leave the scroll position alone
     b.classList.toggle("on", on);
     if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
   }
@@ -748,6 +771,10 @@ function showSide(on) {
 $("tree").addEventListener("keydown", e => {
   const all = [...$("tree").querySelectorAll(".node")], b = e.target.closest(".node"), fold = b?.getAttribute("aria-expanded");
   if (!b) return;
+  if ((e.key.length === 1 && e.key !== " " || e.keyCode === 229) && !e.metaKey && !e.ctrlKey) { // typing belongs in the text
+    if (pathOf(current()) === b.path) editPane().view.focus();
+    return;
+  }
   if (e.key === "F2") renameNode(b);
   else if (e.key === "Backspace" && e.metaKey) trashNode(b);
   else if (e.key === "ArrowDown") all[all.indexOf(b) + 1]?.focus();
@@ -771,6 +798,7 @@ function zoom(to) {
   panes.forEach(p => p.view?.requestMeasure());
 }
 
+const inField = () => document.activeElement?.tagName === "INPUT"; // a name or the search field
 const commands = {
   new: () => openInPane(addDoc({})),
   open: () => guarded(async () => opened(await call("openDialog"))),
@@ -778,8 +806,8 @@ const commands = {
   saveAs: () => guarded(() => save(current(), true)),
   close: () => closeDoc(current()),
   quit,
-  undo: () => undo(current().views[0]),
-  redo: () => redo(current().views[0]),
+  undo: () => inField() ? document.execCommand("undo") : undo(current().views[0]),
+  redo: () => inField() ? document.execCommand("redo") : redo(current().views[0]),
   find: () => openSearchPanel(editPane().view),
   preview: () => setSecond("preview"),
   split: () => setSecond("edit"),

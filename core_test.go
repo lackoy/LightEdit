@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -354,10 +355,146 @@ func TestManageFiles(t *testing.T) {
 	old, gone := trash, ""
 	defer func() { trash = old }()
 	trash = func(p string) error { gone = p; return nil }
+	if q, _, ok := c.trashQuestion(f.ID, 1); !ok || !strings.HasPrefix(q, "a.md") {
+		t.Fatal(q)
+	}
 	if c.remove(f.ID); gone != filepath.Join(dir, "new", "a.md") {
 		t.Fatal(gone)
 	}
 	if c.remove(999).Err == "" {
 		t.Fatal("unknown number accepted")
+	}
+}
+
+func newCore() *core { return &core{files: map[int]*file{}, drafts: map[int]params{}} }
+
+func find(t *testing.T, c *core, folder int, name string) int {
+	t.Helper()
+	for _, e := range c.list(folder).Entries {
+		if e.Name == name {
+			return e.ID
+		}
+	}
+	t.Fatal(name + " not listed")
+	return 0
+}
+
+func TestRenameFollowsOtherSpellings(t *testing.T) {
+	c := newCore()
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	os.Mkdir(filepath.Join(dir, "real"), 0o755)
+	os.Symlink("real", filepath.Join(dir, "lnk"))
+	put(t, filepath.Join(dir, "real", "in.md"), "1")
+	put(t, filepath.Join(dir, "Notes.md"), "1")
+	nfd := "\u1112\u1161\u11ab.md" // the letter 한 in three parts
+	put(t, filepath.Join(dir, nfd), "1")
+	top := c.open(dir).Top.ID
+	link := c.openNode(find(t, c, find(t, c, top, "lnk"), "in.md"))
+	lower := c.open(filepath.Join(dir, "notes.md"))
+	korean := c.open(filepath.Join(dir, "한.md"))
+	for old, f := range map[string]struct {
+		folder int
+		o      opened
+	}{"in.md": {find(t, c, top, "lnk"), link}, "Notes.md": {top, lower}, nfd: {top, korean}} {
+		id := find(t, c, f.folder, old)
+		if in := c.inside(id); len(in.Fids) != 1 || in.Fids[0] != f.o.Fid {
+			t.Fatalf("%s: %+v", old, in)
+		}
+		r := c.rename(params{ID: id, Name: "new-" + old})
+		if len(r.Moved) != 1 || r.Moved[0].Fid != f.o.Fid || r.Moved[0].Name != "new-"+old {
+			t.Fatalf("%s: %+v", old, r)
+		}
+		if s := c.save(params{Fid: f.o.Fid, Text: "2"}); s != (result{}) {
+			t.Fatalf("%s: %+v", old, s)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "real", "in.md")); err == nil {
+		t.Fatal("old name came back")
+	}
+}
+
+func TestSaveAfterFileIsGone(t *testing.T) {
+	c := newCore()
+	p := put(t, filepath.Join(t.TempDir(), "a"), "1")
+	o := c.open(p)
+	os.Remove(p)
+	if r := c.save(params{Fid: o.Fid, Text: "2"}); !r.Gone || !r.Conflict {
+		t.Fatalf("%+v", r)
+	}
+	if r := c.save(params{Fid: o.Fid, Text: "2", Force: true}); r != (result{}) {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestLinksOutOfTheFolder(t *testing.T) {
+	c := newCore()
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	os.MkdirAll(filepath.Join(base, "secret"), 0o755)
+	os.MkdirAll(filepath.Join(base, "shown"), 0o755)
+	put(t, filepath.Join(base, "secret", "key"), "x")
+	os.Symlink("../secret/key", filepath.Join(base, "shown", "file"))
+	os.Symlink("../secret", filepath.Join(base, "shown", "folder"))
+	top := c.open(filepath.Join(base, "shown")).Top.ID
+	if l := c.list(find(t, c, top, "folder")); l.Err == "" || len(l.Entries) > 0 {
+		t.Fatalf("%+v", l)
+	}
+	if c.add(params{ID: find(t, c, top, "folder"), Name: "new"}).Err == "" {
+		t.Fatal("made a file outside")
+	}
+	o := c.openNode(find(t, c, top, "file"))
+	if o.Text != "x" {
+		t.Fatalf("%+v", o)
+	}
+	ask := func(fid int) node {
+		switch n := c.call("folder", []byte(fmt.Sprintf(`{"fid":%d}`, fid))).(type) {
+		case *node:
+			return *n
+		case node:
+			return n
+		}
+		return node{}
+	}
+	if n := ask(o.Fid); n.ID != 0 {
+		t.Fatalf("%+v", n)
+	}
+	c.restore()
+	for fid := range c.files {
+		if n := ask(fid); n.ID != 0 {
+			t.Fatalf("after a restart: %+v", n)
+		}
+	}
+	old := trash
+	defer func() { trash = old }()
+	trash = func(string) error { t.Fatal("trashed the top folder"); return nil }
+	if c.rename(params{ID: top, Name: "x"}).Err == "" || c.remove(top).Err == "" {
+		t.Fatal("top folder changed")
+	}
+	if r, ok := c.call("trash", []byte(fmt.Sprintf(`{"id":%d}`, top))).(result); !ok || r.Err == "" {
+		t.Fatal("the page can skip the question")
+	}
+}
+
+func TestDraftWhenFileBecameFolder(t *testing.T) {
+	c := newCore()
+	p := put(t, filepath.Join(t.TempDir(), "a"), "1")
+	o := c.open(p)
+	c.call("draft", []byte(fmt.Sprintf(`{"key":1,"fid":%d,"text":"typed"}`, o.Fid)))
+	os.Remove(p)
+	os.Mkdir(p, 0o755)
+	for range 2 {
+		if l := c.restore(); len(l) != 1 || l[0].Top != nil || l[0].Draft == nil || *l[0].Draft != "typed" {
+			t.Fatalf("%+v", l)
+		}
+	}
+}
+
+func TestLongKoreanName(t *testing.T) {
+	c := newCore()
+	top := c.open(t.TempDir()).Top.ID
+	if r := c.add(params{ID: top, Name: strings.Repeat("가", 100)}); r.Err != "" {
+		t.Fatal(r.Err)
+	}
+	if r := c.add(params{ID: top, Name: strings.Repeat("a", 300)}); r.Err != "이름이 너무 깁니다." {
+		t.Fatal(r.Err)
 	}
 }
