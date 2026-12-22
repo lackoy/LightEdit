@@ -12,12 +12,16 @@ class Site(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/engine.wasm" and "fail=1" in self.headers.get("Cookie", ""): # as if the network was gone, once
+            self.send_response(503); self.send_header("Set-Cookie", "fail=0"); self.send_header("Content-Length", "0"); return self.end_headers()
         if path == "/pick":
             page = open(root + "/site/index.html").read().replace('<script src="app.js">', '<script src="stub.js"></script><script src="app.js">')
-            return self.send(page, "text/html; charset=utf-8")
+            return self.send(page, "text/html; charset=utf-8", "fail=1")
         if path == "/stub.js": return self.send(open(root + "/web/test/stub.js").read(), "text/javascript")
         super().do_GET()
-    def send(self, text, kind):
-        self.send_response(200); self.send_header("Content-Type", kind); self.end_headers(); self.wfile.write(text.encode())
+    def send(self, text, kind, cookie=None):
+        self.send_response(200); self.send_header("Content-Type", kind)
+        if cookie: self.send_header("Set-Cookie", cookie)
+        self.end_headers(); self.wfile.write(text.encode())
 
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Site).serve_forever()

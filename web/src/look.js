@@ -9,8 +9,9 @@ export const el = (tag, cls, text) => { const e = document.createElement(tag); i
 
 export const cmd = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"; // the web version also runs elsewhere
 
-// The web version (web.js) answers the requests itself and sets "call" here.
-export const bridge = { call: null };
+// The web version (web.js) answers the requests itself and sets "call" here. It also
+// saves by itself while the user types; the app saves when asked.
+export const bridge = { call: null, autosave: false };
 export async function call(method, params = {}) {
   if (bridge.call) return bridge.call(method, params);
   const body = JSON.stringify(params);
@@ -85,13 +86,31 @@ export const phrases = EditorState.phrases.of({
 });
 export const count = (n, word) => `${n.toLocaleString("en")} ${word}${n === 1 ? "" : "s"}`;
 
+// Pictures on other servers wait for a click, because loading one tells that server who
+// reads the file. allowed holds the servers the user said yes to in this document.
+export function remoteImages(root, allowed) {
+  const host = i => { try { return new URL(i.dataset.src).host; } catch { return ""; } };
+  const load = i => { i.src = i.dataset.src; };
+  const all = [...root.querySelectorAll("img[data-src]")], rest = all.filter(i => !allowed.has(host(i)));
+  all.filter(i => allowed.has(host(i))).forEach(load);
+  if (!rest.length) return;
+  const hosts = [...new Set(rest.map(host))], more = hosts.length - 3;
+  const b = el("button", "remote", `Load ${count(rest.length, "image")} from ${hosts.slice(0, 3).join(", ")}${more > 0 ? ` and ${count(more, "other server")}` : ""}`);
+  b.title = hosts.join("\n");
+  b.addEventListener("click", () => { hosts.forEach(h => allowed.add(h)); rest.forEach(load); b.remove(); });
+  root.prepend(b);
+}
+
+const MAX_MATH = 3000; // new formulas in one go; the others stay as text
 let mathCache = new Map(); // so typing does not typeset every formula again
 const MACROS = /\\(?:[egx]?def|(?:future)?let|global|long|(?:re|provide)?(?:new)?command|DeclareMathOperator)(?![a-zA-Z])/;
 export function renderMath(root) {
   const used = new Map();
+  let fresh = 0;
   for (const box of root.querySelectorAll(".math")) {
     const tex = box.textContent, display = box.classList.contains("display"), key = display + tex;
     let done = used.get(key) || mathCache.get(key);
+    if (!done && ++fresh > MAX_MATH) continue;
     if (!done) {
       done = el("span");
       // A few short macros can grow into megabytes, so formulas that define any stay as text.

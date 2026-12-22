@@ -1,4 +1,4 @@
-import { el, bridge, cmd, call, count, style, theme, phrases, renderMath } from "./look.js";
+import { el, bridge, cmd, call, count, style, theme, phrases, renderMath, remoteImages } from "./look.js";
 import { EditorState, Text, Compartment, Annotation, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, placeholder, rectangularSelection } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
@@ -170,7 +170,7 @@ function extensions(d) {
         if (!tr.docChanged || tr.annotation(synced)) continue;
         for (const v of d.views) if (v !== from) v.dispatch({ changes: tr.changes, annotations: synced.of(true) });
       }
-      if (u.docChanged) { chosen = false; renderTabs(); schedulePreview(); queueDraft(d); }
+      if (u.docChanged) { chosen = false; renderTabs(); schedulePreview(); queueDraft(d); queueSave(d); }
       if (u.focusChanged && from.hasFocus) { const p = panes.find(p => p.view === from); if (p) activate(p); }
       renderStatus();
     }),
@@ -281,18 +281,13 @@ function schedulePreview(wait = 120) {
     if (d.lang.id !== "markdown") { p.md.replaceChildren(el("p", "none", "Select a Markdown file to see its preview here.")); return; }
     let html;
     rendering = true;
-    try { html = (await call("render", { fid: d.fid, text: text(d).toString() })).html; } finally { rendering = false; }
+    try { html = (await call("render", { fid: d.fid, text: text(d).toString() })).html; } catch (e) { notice("No preview: " + e.message); } finally { rendering = false; }
     if (again) { again = false; schedulePreview(0); }
+    if (html == null) return;
     if (panes[1] !== p || panes[0].doc !== d) return;
     p.md.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
     renderMath(p.md);
-    const remote = [...p.md.querySelectorAll("img[data-src]")], load = () => { d.remote = true; remote.forEach(i => { i.src = i.dataset.src; }); };
-    if (d.remote) load();
-    else if (remote.length) {
-      const b = el("button", "remote", `Load ${count(remote.length, "remote image")}`);
-      b.addEventListener("click", () => { load(); b.remove(); });
-      p.md.prepend(b);
-    }
+    remoteImages(p.md, d.remote ||= new Set());
     syncScroll(panes[0]);
   }, wait);
 }
@@ -419,10 +414,47 @@ function queueDraft(d) {
 function sendDraft(d) {
   clearTimeout(d.draftTimer);
   d.draftSince = 0;
-  if (docs.includes(d) && isDirty(d)) return call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: text(d).toString() });
+  if (docs.includes(d) && isDirty(d)) return call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: text(d).toString() }).then(r => {
+    if (r.full && !d.toldFull) notice(`${d.name} is too large to keep a copy in the browser. Save it to a file`);
+    d.toldFull = r.full;
+  });
   return call("draft", { key: d.key, clean: true });
 }
+// ---------- saving by itself (web version) ----------
+// Only files that the browser lets us write. It never overwrites changes from somewhere
+// else and never asks: when something is in the way it stops until the user saves.
+function queueSave(d) {
+  if (!bridge.autosave || !d.fid || d.manual) return;
+  clearTimeout(d.saveTimer);
+  d.saveTimer = setTimeout(autosave, 1000, d);
+}
+async function autosave(d, now) {
+  clearTimeout(d.saveTimer);
+  if (!bridge.autosave || !d.fid || d.manual || !docs.includes(d) || !isDirty(d)) return;
+  if (busy && !now) { queueSave(d); return; } // a question is open
+  const doc = text(d);
+  let r;
+  try { r = await call("save", { fid: d.fid, text: doc.toString(), auto: true }); } catch (e) { r = { err: e.message }; }
+  if (r.skip) return;
+  if (r.conflict || r.err) {
+    d.manual = true;
+    notice(r.err ? `Not saved. ${r.err}` : `Not saved. ${d.name} was ${r.gone ? "deleted or renamed" : "changed"} somewhere else. Press ${cmd}S to decide`);
+    return;
+  }
+  d.saved = doc;
+  if (!d.toldAuto) { d.toldAuto = true; notice(`${d.name} is saved as you type`); }
+  queueDraft(d);
+  renderTabs();
+}
+// Leaving the page: nothing may wait for a timer.
+function flush() { for (const d of docs) if (isDirty(d)) { sendDraft(d); autosave(d); } }
+if (bridge.autosave) {
+  addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
+  addEventListener("pagehide", flush);
+}
+
 async function save(d, as) {
+  clearTimeout(d.saveTimer);
   const doc = text(d), content = doc.toString();
   let r;
   if (as || !d.fid) r = await call("saveDialog", { fid: d.fid, name: /\.[^.]+$/.test(d.name) || d.fid ? d.name : `${d.name}.${d.lang.ext?.[0] || "txt"}`, text: content });
@@ -438,18 +470,20 @@ async function save(d, as) {
   if (r.cancel) return false;
   if (r.err) { await ask("Could not save the file", r.err, ["OK"]); return false; }
   d.saved = doc;
+  d.manual = false;
   if (r.fid) {
     const renamed = r.name !== d.name;
     Object.assign(d, { fid: r.fid, name: r.name, dir: r.dir, via: null });
     if (renamed && forName(r.name) !== d.lang) setLang(d, forName(r.name));
   }
-  notice(`Saved ${d.name}`);
+  notice(r.download ? `Downloading ${d.name}. The opened file itself does not change` : `Saved ${d.name}`);
   follow(d);
   queueDraft(d);
   render();
   return true;
 }
 async function mayDiscard(d) {
+  if (!d.discard) await autosave(d, true);
   if (!isDirty(d) || d.discard?.eq(text(d))) return true;
   openInPane(d);
   const c = await ask(`Save the changes to “${d.name}”?`, "If you do not save, the changes are lost.", ["Save", "Cancel", "Don’t Save"]);
@@ -466,6 +500,7 @@ const closeDoc = d => guarded(async () => {
   if (docs.length === 1 && location.search === "?here") { call("quit"); return; } // like leaving vi
   const i = docs.indexOf(d);
   docs.splice(i, 1);
+  sendDraft(d); // removes the copy right away
   if (d.fid) call("close", { fid: d.fid });
   if (!docs.length) { untitled = 0; addDoc({}); }
   const next = docs[Math.min(i, docs.length - 1)];

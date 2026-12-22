@@ -4,7 +4,7 @@
 // other browsers open files and save them as downloads.
 import { el, bridge } from "./look.js";
 
-const MAX_FILE = 20 << 20, MAX_IMAGE = 30 << 20, MAX_ENTRIES = 2000, MAX_FILES = 10000, MAX_SEARCH = 3000;
+const MAX_FILE = 20 << 20, MAX_IMAGE = 30 << 20, MAX_ENTRIES = 2000, MAX_FILES = 10000, MAX_SEARCH = 3000, MAX_PREVIEW = 2e6, MAX_WAIT = 20000;
 const IMAGES = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 const canPick = !!window.showOpenFilePicker, canPickFolder = !!window.showDirectoryPicker;
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -12,21 +12,24 @@ const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 // ---------- Go ----------
 let worker = null, asked = 0;
 const waiting = new Map();
+function restart(why) { // the next request starts a new one
+  worker?.terminate(); worker = null;
+  for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(new Error(why)); }
+  waiting.clear();
+}
 function engine(...args) {
   if (!worker) {
     worker = new Worker("engine.js");
     worker.onmessage = ({ data }) => {
       const w = waiting.get(data.id);
       waiting.delete(data.id);
+      clearTimeout(w?.timer);
       if (data.error) w?.reject(new Error(data.error)); else w?.resolve(data.value);
+      if (data.fatal) restart(data.error);
     };
-    worker.onerror = () => { // the next request starts a new one
-      worker.terminate(); worker = null;
-      for (const w of waiting.values()) w.reject(new Error("The checker stopped"));
-      waiting.clear();
-    };
+    worker.onerror = () => restart("The checker stopped");
   }
-  return new Promise((resolve, reject) => { waiting.set(++asked, { resolve, reject }); worker.postMessage({ id: asked, args }); });
+  return new Promise((resolve, reject) => { waiting.set(++asked, { resolve, reject, timer: setTimeout(restart, MAX_WAIT, "This file takes too long to check") }); worker.postMessage({ id: asked, args }); });
 }
 
 // ---------- files ----------
@@ -40,7 +43,17 @@ let loose = 0; // files opened without a folder get a made-up one, so that equal
 
 const failed = (name, e) => name + ": " + (e.name === "NotFoundError" ? "no such file or folder." : e.name === "NotAllowedError" || e.name === "SecurityError" ? "the browser did not allow this." : e.message);
 const stopped = e => e.name === "AbortError";
-async function allowed(handle) { return !handle.requestPermission || await handle.requestPermission({ mode: "readwrite" }) === "granted"; }
+const WRITE = { mode: "readwrite" };
+// Asks the user when needed; once for a whole folder. Without a recent key or click the
+// browser would refuse to ask, so saving by itself then waits ("later").
+async function allow(root, handle, auto) {
+  if (!handle.queryPermission || await handle.queryPermission(WRITE) === "granted") return "yes";
+  const h = root?.handle || handle;
+  if (await h.queryPermission(WRITE) === "granted") return "yes";
+  if (auto && !navigator.userActivation?.isActive) return "later";
+  return await h.requestPermission(WRITE) === "granted" ? "yes" : "no";
+}
+const refused = () => new DOMException("", "NotAllowedError");
 
 function node(handle, path, root) {
   let id = ids.get(path);
@@ -74,7 +87,11 @@ async function read(blob) {
   let text;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = "\0"; }
   if (text.includes("\0")) throw new Error("not a UTF-8 text file.");
-  const crlf = text.split("\r\n").length - 1, lf = text.split("\n").length - 1 - crlf, cr = text.split("\r").length - 1 - crlf;
+  let crlf = 0, lf = 0, cr = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] === 10) lf++;
+    else if (bytes[i] === 13) { if (bytes[i + 1] === 10) { crlf++; i++; } else cr++; }
+  }
   return {
     text, mixed: Math.max(crlf, lf, cr) !== crlf + lf + cr,
     eol: crlf > 0 && crlf >= lf + cr ? "\r\n" : cr > lf ? "\r" : "\n",
@@ -100,24 +117,36 @@ function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 async function write(f, text) { // the browser swaps the finished file in, so a failure leaves the old one
-  if (!await allowed(f.root ? f.root.handle : f.handle) || !await allowed(f.handle)) throw new DOMException("", "NotAllowedError");
   const out = await f.handle.createWritable();
   try { await out.write(bytesOf(f, text)); await out.close(); } catch (e) { await out.abort?.().catch(() => {}); throw e; }
   const now = await f.handle.getFile();
   f.mod = now.lastModified; f.size = now.size;
 }
-async function save({ fid, text, force }) {
+// One after the other for each file, so that a save never sees the change of another as foreign.
+function save(p) {
+  const f = files.get(p.fid);
+  if (!f) return { err: "This file is not open." };
+  return f.busy = Promise.resolve(f.busy).then(() => saveNow(p));
+}
+async function saveNow({ fid, text, force, auto }) {
   const f = files.get(fid);
   if (!f) return { err: "This file is not open." };
-  if (!f.handle) { download(f.name, bytesOf(f, text)); return {}; }
+  if (!f.handle) {
+    if (auto) return { skip: true };
+    download(f.name, bytesOf(f, text));
+    return { download: true };
+  }
   try {
+    // Before the comparison: the file may change while the question is on screen.
+    const may = await allow(f.root, f.handle, auto);
+    if (may === "later") return { skip: true };
+    if (may === "no") throw refused();
     let now = null;
     try { now = await (f.root ? await (await folderOf(f)).getFileHandle(f.name) : f.handle).getFile(); } catch (e) { if (e.name !== "NotFoundError") throw e; }
     if (!force && !now) return { conflict: true, gone: true };
     if (!force && (now.lastModified !== f.mod || now.size !== f.size)) return { conflict: true };
     if (!now) {
       if (!f.root) return { err: `${f.name} is gone. Use Save As (${mac ? "⇧⌘S" : "Ctrl+Shift+S"}) to save it again.` };
-      if (!await allowed(f.root.handle)) throw new DOMException("", "NotAllowedError");
       f.handle = await (await folderOf(f)).getFileHandle(f.name, { create: true });
     }
     await write(f, text);
@@ -137,7 +166,7 @@ async function saveDialog({ fid, name, text }) {
     const id = fid || ++last, f = { ...keep, name: to, dir: old?.dir || `/Opened file ${++loose}`, handle: null };
     download(to, bytesOf(f, text));
     files.set(id, f);
-    return { fid: id, name: to, dir: f.dir };
+    return { fid: id, name: to, dir: f.dir, download: true };
   }
   try {
     const handle = await showSaveFilePicker({ suggestedName: name });
@@ -203,7 +232,7 @@ async function create({ id, name, dir }) {
   if (!n) return { err: "The folder was not found." };
   if (!name || name === "." || name === ".." || /[/\\\0]/.test(name)) return { err: "This name cannot be used." };
   try {
-    if (!await allowed(n.root.handle)) throw new DOMException("", "NotAllowedError");
+    if (await allow(null, n.root.handle) !== "yes") throw refused();
     for await (const k of n.handle.keys()) if (k.normalize("NFC").toLowerCase() === name.normalize("NFC").toLowerCase()) return { err: name + ": this name is already taken." };
     const h = await n.handle[dir ? "getDirectoryHandle" : "getFileHandle"](name, { create: true });
     return { id: node(h, n.path + "/" + name, n.root).id, name };
@@ -216,8 +245,23 @@ function openNode({ id }) {
 }
 
 // ---------- preview ----------
-const pictures = new Map(); // address of the picture to { mod, url }
+const pictures = new Map(); // file number and place of the picture to { mod, url }
+function forget(fid) { for (const [k, p] of pictures) if (k.startsWith(fid + ":")) { URL.revokeObjectURL(p.url); pictures.delete(k); } }
+// An SVG opened in a tab of its own could show a false page under this address or load
+// things from other servers. As a PNG it is only a picture.
+async function drawn(svg) {
+  const url = URL.createObjectURL(svg), img = new Image();
+  try {
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth || 300, h = img.naturalHeight || 150, k = Math.min(2, 4096 / Math.max(w, h)), c = el("canvas");
+    c.width = Math.max(1, w * k); c.height = Math.max(1, h * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return { blob: await new Promise(done => c.toBlob(done, "image/png")), width: Math.round(w) };
+  } finally { URL.revokeObjectURL(url); }
+}
 async function render({ fid, text }) {
+  if (text.length > MAX_PREVIEW) return { html: '<p class="none">This file is too large for the preview.</p>' };
   const { html } = await engine("render", fid, text), f = files.get(fid);
   if (!html.includes('src="/local/')) return { html };
   const page = new DOMParser().parseFromString(html, "text/html"); // loads and runs nothing
@@ -228,14 +272,16 @@ async function render({ fid, text }) {
     try {
       const parts = way.map(decodeURIComponent), name = parts.pop();
       if (!IMAGES.test(name)) return;
-      const file = await (await (await folderOf(f, parts)).getFileHandle(name)).getFile(), key = [f.dir, ...parts, name].join("/");
+      const file = await (await (await folderOf(f, parts)).getFileHandle(name)).getFile(), key = `${fid}:${[...parts, name].join("/")}`;
       let p = pictures.get(key);
       if (p?.mod !== file.lastModified) {
         if (file.size > MAX_IMAGE) return;
         if (p) URL.revokeObjectURL(p.url);
-        pictures.set(key, p = { mod: file.lastModified, url: URL.createObjectURL(file) });
+        const svg = /\.svg$/i.test(name) && await drawn(file);
+        pictures.set(key, p = { mod: file.lastModified, url: URL.createObjectURL(svg ? svg.blob : file), width: svg?.width });
       }
       img.setAttribute("src", p.url);
+      if (p.width) img.setAttribute("width", p.width);
     } catch {}
   }));
   return { html: page.body.innerHTML };
@@ -273,13 +319,26 @@ addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 
 // Unsaved text stays in this browser tab, so a crash or a reload does not lose it.
 const mine = `draft:${Date.now()}:`;
+// A tab that was closed and opened again starts empty, so that the next person at this
+// computer does not see the text. After a reload or a crash it comes back.
+try {
+  if (sessionStorage.closed && performance.getEntriesByType("navigation")[0]?.type !== "reload") sessionStorage.clear();
+  sessionStorage.removeItem("closed");
+} catch {}
+addEventListener("pagehide", () => { try { sessionStorage.closed = 1; } catch {} });
+addEventListener("pageshow", e => { if (e.persisted) try { sessionStorage.removeItem("closed"); } catch {} });
+let found = []; // the drafts that could be read
 const drafts = () => Object.keys(sessionStorage).filter(k => k.startsWith("draft:") && !k.startsWith(mine)).sort((a, b) => a.localeCompare(b, "en", { numeric: true })); // in the order of the tabs
 function draft({ key, clean, name, lang, text }) {
-  try { if (clean) sessionStorage.removeItem(mine + key); else sessionStorage.setItem(mine + key, JSON.stringify({ name, lang, draft: text, text: "" })); } catch {} // too large for the browser
-  return {};
+  try { if (clean) sessionStorage.removeItem(mine + key); else sessionStorage.setItem(mine + key, JSON.stringify({ name, lang, draft: text, text: "" })); return {}; }
+  catch { try { sessionStorage.removeItem(mine + key); } catch {} return { full: true }; } // an old copy would be misleading
 }
-function ready() { try { return drafts().map(k => JSON.parse(sessionStorage.getItem(k))); } catch { return []; } }
-function restored() { try { drafts().forEach(k => sessionStorage.removeItem(k)); } catch {} return {}; }
+function ready() {
+  const out = [];
+  try { for (const k of drafts()) try { out.push(JSON.parse(sessionStorage.getItem(k))); found.push(k); } catch {} } catch {}
+  return out;
+}
+function restored() { try { found.forEach(k => sessionStorage.removeItem(k)); } catch {} return {}; }
 
 function browse({ url }) {
   let u; try { u = new URL(url); } catch { return {}; }
@@ -292,11 +351,12 @@ const answers = {
   files: allFiles,
   lint: ({ lang, text }) => engine("lint", lang, text),
   confirm: ({ title, detail, buttons }) => dialog(title, detail, buttons),
-  close: ({ fid }) => { files.delete(fid); return {}; },
+  close: ({ fid }) => { files.delete(fid); forget(fid); return {}; },
   dirty: ({ on }) => { dirty = on; return {}; },
   folder: ({ fid }) => { const r = files.get(fid)?.root; return r ? topFolder(r.handle) : {}; },
   grab: () => ({}), quit: () => ({}),
 };
+bridge.autosave = true;
 bridge.call = async (method, params) => {
   if (!Object.hasOwn(answers, method)) throw new Error("Unknown request: " + method);
   return answers[method](params);

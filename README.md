@@ -19,7 +19,7 @@ Choose the white mode, the dark mode or the system setting at the bottom right. 
 In a Markdown file, type `/` at the start of a line or after a space to insert headings, lists, tables, code blocks, links, images, the date and math.
 `/table 3x4` makes 3 columns and 4 rows, and `/code js` picks the language. Korean names such as `/표` work too. Tab and Shift-Tab move between table cells. LaTeX goes between `$…$` or on lines between `$$` marks.
 
-`./build-web.sh` makes the web version in `site/`, plain files for any web server (`vercel deploy --prod site`). Markdown and the checks for Go and JSON are the same Go code, as WebAssembly. Files stay on the computer. Chrome and Edge save to the opened file and can open folders; Safari and Firefox save as downloads. It cannot rename files or move them to the Trash, and `⌘N`, `⌘T` and `⌘W` belong to the browser.
+`./build-web.sh` makes the web version in `site/`, plain files for any web server (`vercel deploy --prod site`). Markdown and the checks for Go and JSON are the same Go code, as WebAssembly. Files stay on the computer. Chrome and Edge can open folders and save to the opened file while you type, unless it was changed somewhere else; Safari and Firefox save as downloads. It cannot rename files or move them to the Trash, and `⌘N`, `⌘T` and `⌘W` belong to the browser.
 
 `./dmg.sh` makes the disk image. The app takes 2 MB on the disk because macOS keeps it compressed there; its files add up to 4 MB, which is what a copy made with `cp` takes.
 

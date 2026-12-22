@@ -3,7 +3,7 @@
 # the headers in web/vercel.json. Deploy with: vercel deploy --prod site
 set -e
 cd "$(dirname "$0")"
-[ -d web/node_modules ] || (cd web && npm ci)
+(cd web && npm ci --silent --ignore-scripts --prefer-offline) # exactly what package-lock.json says
 (cd web && npm run --silent build && npm run --silent build:web)
 mkdir -p site
 GOEXPERIMENT=nojsonv2 GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o site/engine.wasm .

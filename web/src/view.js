@@ -10,7 +10,7 @@ import { LANGS, byId, forName, tooLong } from "./langs.js";
 import { outline } from "./outline.js";
 import { indentColors } from "./indent.js";
 import { iconFor } from "./icons.js";
-import { el, call, count, style, theme, phrases, renderMath } from "./look.js";
+import { el, call, count, style, theme, phrases, renderMath, remoteImages } from "./look.js";
 
 const files = []; // { fid, name, dir, text, lang, raw }
 let file = null, code = null, page = null, marks = []; // marks: { name, deep, top(), go(), row }
@@ -91,12 +91,7 @@ async function showPage(f, run) {
   page.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
   renderMath(page);
   page.querySelectorAll("pre > code[class*=language-]").forEach(b => { try { paint(b); } catch {} }); // without colours it is still readable
-  const remote = [...page.querySelectorAll("img[data-src]")];
-  if (remote.length) {
-    const b = el("button", "remote", `Load ${count(remote.length, "remote image")}`);
-    b.addEventListener("click", () => { remote.forEach(i => { i.src = i.dataset.src; }); b.remove(); });
-    page.prepend(b);
-  }
+  remoteImages(page, new Set());
   page.addEventListener("click", follow);
   page.addEventListener("auxclick", e => { if (e.target.closest("a")) e.preventDefault(); });
   main.replaceChildren(page);

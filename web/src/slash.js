@@ -161,7 +161,8 @@ export const mathSyntax = {
   defineNodes: [{ name: "InlineMath", style: tags.special(tags.string) }, { name: "BlockMath", block: true, style: { "BlockMath/...": tags.special(tags.string) } }],
   parseInline: [{ name: "InlineMath", before: "Escape", parse(cx, next, pos) {
     if (next !== 36) return -1;
-    const rest = cx.slice(pos, cx.end), m = /^\$\$(?:\\[^\n]|[^\\$\n])+\$\$/.exec(rest) || /^\$(?![\s$])(?:\\[^\n]|[^\\$\n])*?(?:\\[^\n]|[^\\$\s])\$(?!\d)/.exec(rest);
+    const rest = cx.slice(pos, Math.min(cx.end, pos + 2000)), // many single $ in a long line must stay fast
+      m = /^\$\$(?:\\[^\n]|[^\\$\n])+\$\$/.exec(rest) || /^\$(?![\s$])(?:\\[^\n]|[^\\$\n])*?(?:\\[^\n]|[^\\$\s])\$(?!\d)/.exec(rest);
     return m ? cx.addElement(cx.elt("InlineMath", pos, pos + m[0].length)) : -1;
   } }],
   parseBlock: [{ name: "BlockMath", before: "FencedCode", endLeaf: (cx, line) => /^\$\$\s*$/.test(line.text.slice(line.pos)), parse(cx, line) {
