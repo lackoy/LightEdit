@@ -45,7 +45,7 @@ export function inside(state, pos, names) {
 
 function tableText(cols, rows) {
   const row = f => "| " + Array.from({ length: cols }, (_, i) => f(i)).join(" | ") + " |";
-  return [row(i => `제목 ${i + 1}`), row(() => "---"), ...Array.from({ length: rows }, () => row(() => "   "))].join("\n");
+  return [row(i => `제목 ${i + 1}`), row(() => "-----"), ...Array.from({ length: rows }, () => row(() => "     "))].join("\n");
 }
 
 function applyCommand(cmd, size, lang) {
@@ -100,7 +100,7 @@ export const slashSource = langs => ctx => {
     if (!cmd.find.some(k => k.startsWith(word))) continue;
     if (cmd.code) {
       if (!arg) add(cmd, cmd.label, cmd.detail, applyCommand(cmd));
-      if (word.length > 1) for (const l of langs) if (!arg || l.id.startsWith(arg) || l.ext.includes(arg)) add(cmd, `코드 블록 ${l.name}`, "```" + l.id, applyCommand(cmd, null, l.id));
+      if (word.length > 1) for (const l of langs) if (!arg || l.id.startsWith(arg) || l.ext.includes(arg)) add(cmd, `${l.name} 코드`, "```" + l.id, applyCommand(cmd, null, l.id));
     } else if (m[2] == null) add(cmd, cmd.label, cmd.date ? today() : cmd.detail, applyCommand(cmd));
   }
   return options.length ? { from: ctx.pos - m[0].trimStart().length, filter: false, options } : null;
@@ -138,7 +138,7 @@ export const tableMove = dir => view => {
   if (next) view.dispatch({ selection: { anchor: next.from, head: next.to }, scrollIntoView: true, userEvent: "select" });
   else if (dir > 0) {
     const end = state.doc.line(bottom).to, indent = /^\s*/.exec(state.doc.line(bottom).text)[0];
-    view.dispatch({ changes: { from: end, insert: "\n" + indent + "|" + "     |".repeat(cols) }, selection: { anchor: end + indent.length + 3 }, scrollIntoView: true, userEvent: "input" });
+    view.dispatch({ changes: { from: end, insert: "\n" + indent + "|" + "       |".repeat(cols) }, selection: { anchor: end + indent.length + 3 }, scrollIntoView: true, userEvent: "input" });
   }
   return true;
 };

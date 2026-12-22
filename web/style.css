@@ -28,16 +28,16 @@ button:hover, select:hover { background: color-mix(in srgb, var(--ink) 9%, trans
 #bar { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px 0 80px; flex: none; user-select: none; -webkit-user-select: none; }
 #tabs { display: flex; align-self: stretch; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #tabs::-webkit-scrollbar { display: none; }
-.tab { position: relative; display: flex; align-items: center; flex: none; min-width: 72px; max-width: 180px; height: 34px; margin-top: 6px; padding: 0 4px 0 12px; color: var(--soft); }
-#tabs.before { mask-image: linear-gradient(90deg, transparent, #000 16px); -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px); }
-#tabs.after { mask-image: linear-gradient(270deg, transparent, #000 16px); -webkit-mask-image: linear-gradient(270deg, transparent, #000 16px); }
-#tabs.before.after { mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+.tab { position: relative; display: flex; align-items: center; flex: none; min-width: 64px; max-width: 180px; height: 34px; margin-top: 6px; padding: 0 4px 0 12px; color: var(--soft); }
+#tabs.before { mask-image: linear-gradient(90deg, transparent, #000 24px); -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px); }
+#tabs.after { mask-image: linear-gradient(270deg, transparent, #000 24px); -webkit-mask-image: linear-gradient(270deg, transparent, #000 24px); }
+#tabs.before.after { mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
 .tab .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab.on { color: var(--ink); background: var(--lit); border-radius: 8px 8px 0 0; }
 .tab.on::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 3px; border-radius: 0 0 3px 3px; background: var(--lamp); }
 .tab button { width: 24px; height: 24px; padding: 0; margin-left: 2px; color: var(--soft); }
 .tab.dirty button:not(:hover) span { display: none; }
-.tab.dirty button:not(:hover)::after { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+.tab.dirty button:not(:hover)::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
 #new { font-size: 18px; width: 28px; padding: 0; flex: none; }
 .grip { flex: 1; align-self: stretch; min-width: 24px; }
 #bar > button { flex: none; }
@@ -51,9 +51,14 @@ button[aria-pressed="true"] { background: var(--lamp); color: #1b2436; }
 .pane.lit { background: var(--lit); }
 .pane .title { display: none; flex: none; padding: 6px 24px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .two .pane .title { display: block; }
-.two .pane.lit .title { color: var(--ink); font-weight: 600; box-shadow: inset 0 2px var(--lamp); }
+.two .pane.lit .title { color: var(--ink); font-weight: 600; }
 .pane .body { container-type: inline-size; }
 @container (max-width: 480px) { .cm-search [name="select"], .cm-search label:has([name="word"]) { display: none !important; } }
+@container (max-width: 420px) {
+  .cm-panel.cm-search label:has([name="case"]) { grid-area: 3 / 1 !important; }
+  .cm-panel.cm-search label:has([name="re"]) { grid-area: 3 / 1 !important; justify-self: end; }
+  .cm-panel.cm-search button[name="replaceAll"] { grid-area: 3 / 2 / auto / span 3 !important; margin-left: 0 !important; }
+}
 .pane .body { flex: 1; min-height: 0; overflow: hidden; }
 .divider { flex: none; width: 7px; margin: 0 -3px; z-index: 5; cursor: col-resize; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
 .divider:hover, .divider:focus-visible, .divider.drag { background: var(--lamp); outline: 0; }
