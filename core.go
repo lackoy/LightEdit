@@ -14,13 +14,16 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"mime"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -38,17 +41,18 @@ type file struct {
 	path string
 	mod  time.Time
 	size int64
-	crlf bool
+	eol  string
 	bom  bool
 }
 
 type core struct {
-	mu    sync.Mutex
-	files map[int]*file
-	last  int
+	mu     sync.Mutex
+	files  map[int]*file
+	drafts map[int]params // unsaved text by page key, for when the page process dies
+	last   int
 }
 
-var app = &core{files: map[int]*file{}}
+var app = &core{files: map[int]*file{}, drafts: map[int]params{}}
 
 type opened struct {
 	Fid  int    `json:"fid,omitempty"`
@@ -56,6 +60,10 @@ type opened struct {
 	Dir  string `json:"dir,omitempty"`
 	Text string `json:"text"`
 	Err  string `json:"err,omitempty"`
+
+	Mixed bool    `json:"mixed,omitempty"` // several kinds of line ending
+	Draft *string `json:"draft,omitempty"`
+	Lang  string  `json:"lang,omitempty"`
 }
 
 type result struct {
@@ -72,6 +80,9 @@ type params struct {
 	Text  string `json:"text"`
 	Lang  string `json:"lang"`
 	Force bool   `json:"force"`
+	Key   int    `json:"key"`
+	Name  string `json:"name"`
+	Clean bool   `json:"clean"`
 }
 
 var bom = []byte("\xef\xbb\xbf")
@@ -108,9 +119,46 @@ func (c *core) byPath(path string) int {
 	return 0
 }
 
+// restore starts a fresh page. After a page crash it hands back what was open.
+func (c *core) restore() []opened {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	files, drafts := c.files, c.drafts
+	c.files, c.drafts = map[int]*file{}, map[int]params{}
+	byFile, out := map[int]params{}, []opened{}
+	for _, d := range drafts {
+		if files[d.Fid] != nil {
+			byFile[d.Fid] = d
+		} else {
+			out = append(out, opened{Name: d.Name, Draft: &d.Text, Lang: d.Lang})
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(files)) {
+		o := c.load(files[id].path)
+		if d, ok := byFile[id]; ok {
+			if o.Err != "" {
+				p := files[id].path
+				o = opened{Name: filepath.Base(p), Dir: filepath.Dir(p)}
+				c.last++
+				o.Fid = c.last
+			}
+			c.files[o.Fid] = files[id] // the old time stamp keeps conflict detection working
+			o.Draft, o.Lang = &d.Text, d.Lang
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
 func (c *core) open(path string) opened {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.load(path)
+}
+
+// load always reads the file again under a new number. The page closes that
+// number when it already shows the file.
+func (c *core) load(path string) opened {
 	path, err := realPath(path)
 	if err != nil {
 		return opened{Err: explain(path, err)}
@@ -126,9 +174,6 @@ func (c *core) open(path string) opened {
 	if st.Size() > maxFile {
 		return opened{Err: name + ": 20MB보다 큰 파일은 열 수 없습니다."}
 	}
-	if id := c.byPath(path); id != 0 {
-		return opened{Fid: id, Name: name, Dir: dir}
-	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return opened{Err: explain(path, err)}
@@ -141,10 +186,17 @@ func (c *core) open(path string) opened {
 		f.bom, data = true, data[len(bom):]
 	}
 	crlf := bytes.Count(data, []byte("\r\n"))
-	f.crlf = crlf > 0 && crlf*2 >= bytes.Count(data, []byte("\n"))
+	lf, cr := bytes.Count(data, []byte("\n"))-crlf, bytes.Count(data, []byte("\r"))-crlf
+	f.eol = "\n"
+	if crlf > 0 && crlf >= lf+cr {
+		f.eol = "\r\n"
+	} else if cr > lf {
+		f.eol = "\r"
+	}
+	mixed := max(crlf, lf, cr) != crlf+lf+cr
 	c.last++
 	c.files[c.last] = f
-	return opened{Fid: c.last, Name: name, Dir: dir, Text: string(data)}
+	return opened{Fid: c.last, Name: name, Dir: dir, Text: string(data), Mixed: mixed}
 }
 
 func (c *core) save(p params) result {
@@ -176,7 +228,7 @@ func (c *core) saveAs(path string, p params) result {
 	}
 	f := &file{path: path}
 	if old := c.files[p.Fid]; old != nil {
-		f.crlf, f.bom = old.crlf, old.bom
+		f.eol, f.bom = old.eol, old.bom
 	}
 	if err := f.write(p.Text); err != nil {
 		return result{Err: explain(path, err)}
@@ -192,8 +244,8 @@ func (c *core) saveAs(path string, p params) result {
 
 // write replaces the file in one step, so a crash or a full disk never leaves half a file.
 func (f *file) write(text string) error {
-	if f.crlf {
-		text = strings.ReplaceAll(text, "\n", "\r\n")
+	if f.eol != "" && f.eol != "\n" {
+		text = strings.ReplaceAll(text, "\n", f.eol)
 	}
 	if f.bom {
 		text = string(bom) + text
@@ -207,14 +259,30 @@ func (f *file) write(text string) error {
 		if err != nil {
 			return err
 		}
+		if s, ok := st.Sys().(*syscall.Stat_t); ok && s.Nlink > 1 {
+			// Replacing the file would cut its hard links, so write into it instead.
+			err := h.Truncate(0)
+			if err == nil {
+				_, err = h.WriteString(text)
+			}
+			if err = errors.Join(err, h.Sync(), h.Close()); err != nil {
+				return err
+			}
+			return f.stamp()
+		}
 		h.Close()
 	}
+	exists := err == nil
 	tmp, err := os.CreateTemp(filepath.Dir(f.path), ".lightedit-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
 	_, err = tmp.WriteString(text)
+	if exists {
+		// Some volumes have no extended attributes. That must not block saving.
+		_ = copyMeta(f.path, tmp.Name())
+	}
 	err = errors.Join(err, tmp.Chmod(mode), tmp.Sync(), tmp.Close())
 	if err != nil {
 		return err
@@ -222,7 +290,12 @@ func (f *file) write(text string) error {
 	if err := os.Rename(tmp.Name(), f.path); err != nil {
 		return err
 	}
-	if st, err = os.Stat(f.path); err != nil {
+	return f.stamp()
+}
+
+func (f *file) stamp() error {
+	st, err := os.Stat(f.path)
+	if err != nil {
 		return err
 	}
 	f.mod, f.size = st.ModTime(), st.Size()
@@ -250,6 +323,15 @@ func (c *core) call(method string, body []byte) any {
 	case "close":
 		c.mu.Lock()
 		delete(c.files, p.Fid)
+		c.mu.Unlock()
+		return result{}
+	case "draft":
+		c.mu.Lock()
+		if p.Clean {
+			delete(c.drafts, p.Key)
+		} else {
+			c.drafts[p.Key] = p
+		}
 		c.mu.Unlock()
 		return result{}
 	case "render":

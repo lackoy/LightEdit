@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/url"
 	"path"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -37,7 +39,7 @@ var md = goldmark.New(
 var fidKey = mdparser.NewContextKey()
 
 func render(fid int, src string) string {
-	ctx := mdparser.NewContext(mdparser.WithIDs(&headingIDs{seen: map[string]bool{}}))
+	ctx := mdparser.NewContext(mdparser.WithIDs(&headingIDs{next: map[string]int{}}))
 	ctx.Set(fidKey, fid)
 	var out bytes.Buffer
 	if err := md.Convert([]byte(src), &out, mdparser.WithContext(ctx)); err != nil {
@@ -57,15 +59,26 @@ func (localImages) Transform(doc *ast.Document, _ text.Reader, ctx mdparser.Cont
 			return ast.WalkContinue, nil
 		}
 		u, err := url.Parse(string(img.Destination))
-		if err == nil && u.Scheme == "" && u.Host == "" && u.Path != "" && !strings.HasPrefix(u.Path, "/") {
-			img.Destination = []byte((&url.URL{Path: fmt.Sprintf("/local/%d/%s", fid, path.Clean(u.Path))}).EscapedPath())
+		dest := ""
+		switch {
+		case err != nil:
+		case u.Scheme == "data":
+			return ast.WalkContinue, nil
+		case u.Host != "" && (u.Scheme == "" || u.Scheme == "https"):
+			// Loading it would tell that server who reads the file, so the page asks first.
+			u.Scheme = "https"
+			img.SetAttributeString("data-src", []byte(u.String()))
+		case u.Scheme == "" && u.Path != "" && filepath.IsLocal(u.Path):
+			dest = (&url.URL{Path: fmt.Sprintf("/local/%d/%s", fid, path.Clean(u.Path))}).EscapedPath()
 		}
+		img.Destination = []byte(dest)
 		return ast.WalkContinue, nil
 	})
 }
 
 // headingIDs keeps Korean headings linkable. The prefix keeps them apart from the app's own ids.
-type headingIDs struct{ seen map[string]bool }
+// next holds the number to try for a repeated heading, so many equal headings stay fast.
+type headingIDs struct{ next map[string]int }
 
 func (h *headingIDs) Generate(value []byte, _ ast.NodeKind) []byte {
 	var b strings.Builder
@@ -79,14 +92,15 @@ func (h *headingIDs) Generate(value []byte, _ ast.NodeKind) []byte {
 	}
 	base := "md-" + b.String()
 	id := base
-	for i := 1; h.seen[id]; i++ {
-		id = fmt.Sprintf("%s-%d", base, i)
+	for h.next[id] > 0 {
+		id = fmt.Sprintf("%s-%d", base, h.next[base])
+		h.next[base]++
 	}
-	h.seen[id] = true
+	h.next[id] = 1
 	return []byte(id)
 }
 
-func (h *headingIDs) Put(value []byte) { h.seen[string(value)] = true }
+func (h *headingIDs) Put(value []byte) { h.next[string(value)] = 1 }
 
 // ---------- syntax checks ----------
 
@@ -119,7 +133,7 @@ func lintGo(src string) []problem {
 			if len(out) == 100 {
 				break
 			}
-			out = append(out, at(src, e.Pos.Offset, e.Msg))
+			out = append(out, at(src, e.Pos.Offset, korean(e.Msg)))
 		}
 	}
 	return out
@@ -142,7 +156,7 @@ func lintJSON(src string) []problem {
 	}
 	var syn *json.SyntaxError
 	if errors.As(err, &syn) {
-		return []problem{at(src, int(syn.Offset)-1, syn.Error())}
+		return []problem{at(src, int(syn.Offset)-1, korean(syn.Error()))}
 	}
 	if errors.Is(err, io.ErrUnexpectedEOF) {
 		return []problem{at(src, len(strings.TrimRight(src, " \t\r\n")), "파일이 중간에 끝났습니다. 닫는 괄호나 따옴표를 확인하세요")}
@@ -164,4 +178,38 @@ func at(src string, off int, msg string) problem {
 		i += n
 	}
 	return problem{Line: strings.Count(head, "\n") + 1, Col: col, Msg: msg}
+}
+
+// Common messages of the Go and JSON parsers. Anything else stays in English.
+var messages = []struct {
+	re *regexp.Regexp
+	to string
+}{
+	{regexp.MustCompile(`^missing ',' before newline in .*$`), "줄을 바꾸기 전에 ','나 닫는 괄호가 필요합니다"},
+	{regexp.MustCompile(`^missing ',' in .*$`), "항목 사이에 ','가 필요합니다"},
+	{regexp.MustCompile(`^expected (.+), found newline$`), "줄 끝에 $1 필요"},
+	{regexp.MustCompile(`^expected (.+), found 'EOF'$`), "파일이 끝나기 전에 $1 필요"},
+	{regexp.MustCompile(`^expected (.+), found (.+)$`), "$2 자리에 $1 필요"},
+	{regexp.MustCompile(`^string literal not terminated$`), "문자열을 닫는 따옴표가 없습니다"},
+	{regexp.MustCompile(`^raw string literal not terminated$`), "문자열을 닫는 `가 없습니다"},
+	{regexp.MustCompile(`^comment not terminated$`), "주석을 닫는 */가 없습니다"},
+	{regexp.MustCompile(`^invalid character (.+) looking for beginning of object key string$`), "$1 자리에 큰따옴표로 감싼 이름 필요"},
+	{regexp.MustCompile(`^invalid character (.+) looking for beginning of value$`), "$1 자리에 값 필요"},
+	{regexp.MustCompile(`^invalid character (.+) after object key:value pair$`), "$1 앞에 ','나 '}' 필요"},
+	{regexp.MustCompile(`^invalid character (.+) after object key$`), "$1 앞에 ':' 필요"},
+	{regexp.MustCompile(`^invalid character (.+) after array element$`), "$1 앞에 ','나 ']' 필요"},
+	{regexp.MustCompile(`^unexpected end of JSON input$`), "파일이 중간에 끝났습니다. 닫는 괄호나 따옴표를 확인하세요"},
+}
+
+func korean(msg string) string {
+	for _, m := range messages {
+		if m.re.MatchString(msg) {
+			msg = m.re.ReplaceAllString(msg, m.to)
+			for en, ko := range map[string]string{"operand": "값", "expression": "식", "statement": "문장", "declaration": "선언", "type": "타입"} {
+				msg = strings.ReplaceAll(msg, " "+en+" ", " "+ko+" ")
+			}
+			return msg
+		}
+	}
+	return msg
 }

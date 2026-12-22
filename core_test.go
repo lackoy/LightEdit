@@ -2,9 +2,11 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func put(t *testing.T, path, s string) string {
@@ -16,7 +18,7 @@ func put(t *testing.T, path, s string) string {
 }
 
 func TestOpenSaveKeepsFormat(t *testing.T) {
-	c := &core{files: map[int]*file{}}
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
 	p := put(t, filepath.Join(t.TempDir(), "a.txt"), "\xef\xbb\xbf가\r\n나\r\n")
 	link := filepath.Join(t.TempDir(), "link.txt")
 	os.Symlink(p, link)
@@ -24,8 +26,8 @@ func TestOpenSaveKeepsFormat(t *testing.T) {
 	if o.Err != "" || o.Text != "가\r\n나\r\n" {
 		t.Fatalf("%+v", o)
 	}
-	if again := c.open(p); again.Fid != o.Fid {
-		t.Fatal("same file opened twice")
+	if again := c.open(p); again.Text != o.Text || again.Fid == o.Fid {
+		t.Fatal("reopened without its text")
 	}
 	if r := c.save(params{Fid: o.Fid, Text: "다\n라\n"}); r != (result{}) {
 		t.Fatalf("%+v", r)
@@ -43,7 +45,7 @@ func TestOpenSaveKeepsFormat(t *testing.T) {
 }
 
 func TestSaveRefuses(t *testing.T) {
-	c := &core{files: map[int]*file{}}
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
 	p := put(t, filepath.Join(t.TempDir(), "a.txt"), "one")
 	o := c.open(p)
 	put(t, p, "changed elsewhere")
@@ -66,7 +68,7 @@ func TestSaveRefuses(t *testing.T) {
 }
 
 func TestLocalImagesStayInFolder(t *testing.T) {
-	c := &core{files: map[int]*file{}}
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
 	top := t.TempDir()
 	dir := filepath.Join(top, "docs")
 	os.Mkdir(dir, 0o700)
@@ -130,5 +132,65 @@ func TestWebLink(t *testing.T) {
 	}
 	if _, err := webLink("https://example.com/a?b=c"); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestRestoreAfterPageCrash(t *testing.T) {
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+	p := put(t, filepath.Join(t.TempDir(), "a.txt"), "disk")
+	o := c.open(p)
+	c.call("draft", []byte(`{"key":1,"fid":1,"text":"typed"}`))
+	c.call("draft", []byte(`{"key":2,"name":"제목 없음","text":"new"}`))
+	put(t, p, "changed")
+	l := c.restore()
+	if len(l) != 2 || *l[0].Draft != "new" || *l[1].Draft != "typed" || l[1].Text != "changed" || l[1].Fid == o.Fid {
+		t.Fatalf("%+v", l)
+	}
+	if r := c.save(params{Fid: l[1].Fid, Text: "typed"}); !r.Conflict {
+		t.Fatal("conflict lost")
+	}
+}
+
+func TestLineEndings(t *testing.T) {
+	for in, want := range map[string]string{"a\rb\r": "x\ry", "a\r\nb\r\nc\n": "x\r\ny", "a\nb\n": "x\ny"} {
+		c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+		p := put(t, filepath.Join(t.TempDir(), "a"), in)
+		o := c.open(p)
+		c.save(params{Fid: o.Fid, Text: "x\ny"})
+		if got, _ := os.ReadFile(p); string(got) != want || o.Mixed != strings.HasSuffix(in, "c\n") {
+			t.Errorf("%q: %q %v", in, got, o.Mixed)
+		}
+	}
+}
+
+func TestSaveKeepsMetadata(t *testing.T) {
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+	p := put(t, filepath.Join(t.TempDir(), "a"), "one")
+	if err := exec.Command("xattr", "-w", "com.apple.quarantine", "0081;0;x;", p).Run(); err != nil {
+		t.Fatal(err)
+	}
+	c.save(params{Fid: c.open(p).Fid, Text: "two"})
+	if err := exec.Command("xattr", "-p", "com.apple.quarantine", p).Run(); err != nil {
+		t.Fatal("quarantine lost")
+	}
+	os.Link(p, p+"2")
+	c.save(params{Fid: c.open(p).Fid, Text: "3"})
+	if got, _ := os.ReadFile(p + "2"); string(got) != "3" {
+		t.Fatalf("hard link cut: %q", got)
+	}
+}
+
+func TestImagesAskAndStay(t *testing.T) {
+	h := render(1, "![](https://x.test/p.png) ![](//y.test/q.png) ![](/local/2/x.png) ![](../2/x.png) ![](lightedit://app/local/2/x.png)")
+	if strings.Contains(h, ` src="http`) || strings.Contains(h, "local") || strings.Count(h, `data-src="https://`) != 2 {
+		t.Fatal(h)
+	}
+}
+
+func TestManyEqualHeadings(t *testing.T) {
+	start := time.Now()
+	h := render(0, strings.Repeat("# a\n", 20000))
+	if d := time.Since(start); d > 2*time.Second || !strings.Contains(h, `id="md-a-19999"`) {
+		t.Fatal(d)
 	}
 }

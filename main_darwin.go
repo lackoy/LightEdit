@@ -54,6 +54,17 @@ func goOpen(paths *C.char) *C.char {
 	return C.CString(string(toJSON(out)))
 }
 
+//export goRestore
+func goRestore(paths *C.char) *C.char {
+	var list []string
+	json.Unmarshal([]byte(C.GoString(paths)), &list)
+	out := app.restore()
+	for _, p := range list {
+		out = append(out, app.open(p))
+	}
+	return C.CString(string(toJSON(out)))
+}
+
 //export goSaveAs
 func goSaveAs(path, body *C.char) *C.char {
 	var p params

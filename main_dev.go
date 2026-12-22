@@ -23,14 +23,14 @@ func main() {
 		w.Write(data)
 	})
 	http.HandleFunc("POST /call/{m}", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+		if r.Host != "127.0.0.1:4173" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
 		switch m := r.PathValue("m"); m {
 		case "ready":
-			list := []opened{}
+			list := app.restore()
 			for _, a := range os.Args[1:] {
 				list = append(list, app.open(a))
 			}

@@ -23,7 +23,7 @@ void addPending(const char *path) {
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler>
 @property NSWindow *window;
 @property WKWebView *web;
-@property BOOL ready, mayQuit;
+@property BOOL ready, mayQuit, dirty, mayLoad;
 - (void)openPaths:(NSArray<NSString *> *)paths;
 @end
 
@@ -32,6 +32,13 @@ void addPending(const char *path) {
 @property(weak) App *app;
 @end
 @implementation Page
+// Reloading or following a link from the menu would throw away unsaved text.
+- (void)willOpenMenu:(NSMenu *)menu withEvent:(NSEvent *)e {
+  [super willOpenMenu:menu withEvent:e];
+  for (NSMenuItem *i in menu.itemArray.copy)
+    for (NSString *bad in @[ @"Reload", @"OpenLink", @"OpenImage", @"OpenMedia", @"OpenFrame", @"Download", @"GoBack", @"GoForward" ])
+      if ([i.identifier containsString:bad]) { [menu removeItem:i]; break; }
+}
 - (NSArray *)filesIn:(id<NSDraggingInfo>)info {
   return [info.draggingPasteboard readObjectsForClasses:@[ NSURL.class ] options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
 }
@@ -80,7 +87,10 @@ void addPending(const char *path) {
     self.ready = YES;
     NSArray *list = pending ?: @[];
     pending = nil;
-    reply(take(goOpen((char *)json(list).UTF8String)), nil);
+    reply(take(goRestore((char *)json(list).UTF8String)), nil);
+  } else if ([m isEqual:@"dirty"]) {
+    self.dirty = [args[@"on"] boolValue];
+    reply(@"{}", nil);
   } else if ([m isEqual:@"openDialog"]) {
     NSOpenPanel *panel = [NSOpenPanel openPanel];
     panel.allowsMultipleSelection = YES;
@@ -117,10 +127,15 @@ void addPending(const char *path) {
     self.mayQuit = YES;
     reply(@"{}", nil);
     [NSApp terminate:nil];
-  } else { // files, rendering and checks run in order, off the main thread
-    static dispatch_queue_t q;
+  } else { // off the main thread; a slow preview or check must not hold up saving
+    static dispatch_queue_t files, preview, checks;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ q = dispatch_queue_create("lightedit.core", DISPATCH_QUEUE_SERIAL); });
+    dispatch_once(&once, ^{
+      files = dispatch_queue_create("lightedit.files", DISPATCH_QUEUE_SERIAL);
+      preview = dispatch_queue_create("lightedit.preview", DISPATCH_QUEUE_SERIAL);
+      checks = dispatch_queue_create("lightedit.checks", DISPATCH_QUEUE_SERIAL);
+    });
+    dispatch_queue_t q = [m isEqual:@"render"] ? preview : [m isEqual:@"lint"] ? checks : files;
     dispatch_async(q, ^{
       NSString *r = take(goCall((char *)m.UTF8String, (char *)p.UTF8String));
       dispatch_async(dispatch_get_main_queue(), ^{ reply(r, nil); });
@@ -145,17 +160,20 @@ void addPending(const char *path) {
 - (void)webView:(WKWebView *)w stopURLSchemeTask:(id<WKURLSchemeTask>)task {}
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)n decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
   NSURL *u = n.request.URL;
-  decide([u.scheme isEqual:@"lightedit"] && [u.path isEqual:@"/index.html"] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+  BOOL ok = self.mayLoad && [u.scheme isEqual:@"lightedit"] && [u.path isEqual:@"/index.html"];
+  self.mayLoad = NO; // only loads that the app itself starts
+  decide(ok ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w {
   self.ready = NO;
-  [w reload];
+  self.mayLoad = YES;
+  [w loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"lightedit://app/index.html"]]];
 }
 
 // ---- closing asks the page about unsaved files first ----
 - (BOOL)windowShouldClose:(NSWindow *)w { [NSApp terminate:nil]; return NO; }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)a {
-  if (self.mayQuit || !self.ready) return NSTerminateNow;
+  if (self.mayQuit || !self.dirty) return NSTerminateNow;
   [self js:@"LE.run('quit')"];
   return NSTerminateCancel;
 }
@@ -233,6 +251,7 @@ void addPending(const char *path) {
   self.window.contentView = page;
   [self.window center];
   [self.window setFrameAutosaveName:@"main"];
+  self.mayLoad = YES;
   [page loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"lightedit://app/index.html"]]];
   [self.window makeKeyAndOrderFront:nil];
   [self.window makeFirstResponder:page];

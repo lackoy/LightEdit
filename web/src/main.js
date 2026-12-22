@@ -1,7 +1,7 @@
 import { EditorState, Compartment, Annotation, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, placeholder, rectangularSelection } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
-import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, indentUnit, ensureSyntaxTree } from "@codemirror/language";
+import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, indentUnit, syntaxTree, syntaxTreeAvailable, language, DocInput } from "@codemirror/language";
 import { autocompletion, acceptCompletion, closeBrackets, closeBracketsKeymap, startCompletion, closeCompletion, moveCompletionSelection } from "@codemirror/autocomplete";
 import { linter, lintGutter, nextDiagnostic, forEachDiagnostic } from "@codemirror/lint";
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
@@ -23,7 +23,7 @@ async function call(method, params = {}) {
 // ---------- documents ----------
 // doc: { fid (0 = not on disk), name, dir, lang, state, saved, views[] }
 const docs = [];
-let untitled = 0;
+let untitled = 0, lastKey = 0;
 const panes = []; // { root, body, title, preview, doc, view }
 let active = null;
 const synced = Annotation.define();
@@ -33,7 +33,7 @@ const live = d => d.views[0]?.state || d.state;
 const text = d => live(d).doc;
 
 function addDoc({ fid = 0, name, dir = "", text = "" }) {
-  const d = { fid, dir, name: name || (++untitled === 1 ? "제목 없음" : `제목 없음 ${untitled}`), views: [], langBox: new Compartment() };
+  const d = { key: ++lastKey, fid, dir, name: name || (++untitled === 1 ? "제목 없음" : `제목 없음 ${untitled}`), views: [], langBox: new Compartment() };
   d.lang = name ? forName(name) : byId("markdown");
   d.state = EditorState.create({ doc: text, extensions: extensions(d) });
   d.saved = d.state.doc;
@@ -60,7 +60,7 @@ const theme = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.6" },
   ".cm-content": { padding: "8px 0 40vh", caretColor: "var(--ink)" },
-  ".cm-line": { padding: "0 16px 0 8px" },
+  ".cm-line": { padding: "0 16px 0 6px" },
   ".cm-cursor": { borderLeft: "2px solid var(--ink)" },
   ".cm-gutters": { backgroundColor: "transparent", color: "var(--soft)", border: "0" },
   ".cm-activeLine": { backgroundColor: "transparent" },
@@ -70,24 +70,36 @@ const theme = EditorView.theme({
   ".cm-selectionMatch, .cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--lamp) 30%, transparent)" },
   ".cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--lamp) 70%, transparent)" },
   "&.cm-focused .cm-matchingBracket": { backgroundColor: "color-mix(in srgb, var(--lamp) 45%, transparent)" },
-  ".cm-placeholder": { color: "var(--soft)" },
+  ".cm-placeholder": { color: "var(--soft)", fontFamily: "var(--ui)", opacity: ".6" },
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 1px 0 6px", minWidth: "16px" },
+  ".cm-foldGutter .cm-gutterElement": { padding: "0", width: "11px" },
+  ".cm-gutter-lint": { width: "10px" },
+  ".cm-gutter-lint .cm-gutterElement": { padding: "0", display: "flex", alignItems: "center" },
+  ".cm-lint-marker": { width: "8px", height: "8px" },
+  ".cm-lint-marker-error": { content: "normal", backgroundColor: "var(--bad)", borderRadius: "50%" },
   ".cm-tooltip": { backgroundColor: "var(--lit)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: "8px", overflow: "hidden", boxShadow: "0 6px 20px rgb(10 20 50 / .18)" },
-  ".cm-tooltip-autocomplete > ul": { fontFamily: "var(--mono)", maxHeight: "16em" },
-  ".cm-tooltip-autocomplete > ul > li": { padding: "4px 12px !important", lineHeight: "1.4" },
-  ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--lamp) !important", color: "#1b2436 !important" },
+  ".cm-tooltip-autocomplete > ul": { fontFamily: "var(--mono)", maxHeight: "16em", padding: "4px" },
+  ".cm-tooltip-autocomplete > ul > li": { padding: "4px 8px !important", lineHeight: "1.4", borderRadius: "5px" },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "color-mix(in srgb, var(--lamp) 28%, var(--lit)) !important", color: "var(--ink) !important" },
   ".cm-completionMatchedText": { textDecoration: "none", fontWeight: "700" },
   ".cm-diagnostic": { padding: "8px 12px", borderLeft: "0", fontFamily: "var(--ui)", fontSize: "13px" },
   ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--bad) 1.5px", textUnderlineOffset: "3px" },
   ".cm-lintPoint:after": { borderBottomColor: "var(--bad)" },
   ".cm-panels": { backgroundColor: "var(--bar)", color: "var(--ink)", border: "0" },
-  ".cm-panel.cm-search": { padding: "8px 12px", fontFamily: "var(--ui)", fontSize: "13px" },
-  ".cm-panel.cm-search label": { fontSize: "13px" },
+  ".cm-panel.cm-search": { display: "grid", gridTemplateColumns: "minmax(60px, 190px) repeat(6, max-content)", alignItems: "center", gap: "6px 8px", padding: "8px 38px 8px 12px", fontFamily: "var(--ui)", fontSize: "13px" },
+  ".cm-panel.cm-search br": { display: "none" },
+  ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label": { margin: "0" },
+  ".cm-panel.cm-search .cm-textfield": { minWidth: "0", width: "100%" },
+  ".cm-panel.cm-search label": { display: "flex", alignItems: "center", gap: "4px", fontSize: "13px" },
+  ".cm-panel.cm-search .cm-textfield[name=replace]": { gridArea: "2 / 1" },
+  ".cm-panel.cm-search button[name=replace]": { gridArea: "2 / 2 / auto / span 2" },
+  ".cm-panel.cm-search button[name=replaceAll]": { gridArea: "2 / 4 / auto / span 4", justifySelf: "start" },
   ".cm-panel.cm-search [name=close]": { fontSize: "18px", width: "28px", right: "6px", top: "6px" },
   ".cm-textfield": { backgroundColor: "var(--lit)", border: "1px solid var(--line)", borderRadius: "6px", fontSize: "13px", padding: "4px 8px" },
   ".cm-button": { backgroundImage: "none", backgroundColor: "var(--shade)", border: "0", borderRadius: "6px", fontSize: "13px", padding: "4px 10px" },
 });
 const phrases = EditorState.phrases.of({
-  "Find": "찾기", "Replace": "바꾸기", "next": "다음", "previous": "이전", "all": "모두 선택", "match case": "대소문자 구분", "regexp": "정규식", "by word": "단어 단위",
+  "Find": "찾기", "Replace": "바꾸기", "next": "다음", "previous": "이전", "all": "모두 선택", "match case": "Aa", "regexp": ".*", "by word": "단어",
   "replace": "바꾸기", "replace all": "모두 바꾸기", "close": "닫기", "current match": "현재 결과", "on line": "줄", "replaced match on line $": "$줄에서 바꿈", "replaced $ matches": "$개 바꿈",
   "Completions": "자동완성", "Diagnostics": "문법 오류", "No diagnostics": "문법 오류 없음", "Fold line": "접기", "Unfold line": "펼치기", "folded code": "접힌 코드", "unfold": "펼치기",
 });
@@ -122,18 +134,45 @@ function wordSource(lang) {
 
 // ---------- syntax check ----------
 const PAIR = { "{": "}", "(": ")", "[": "]" };
-function treeErrors(state) {
-  const tree = ensureSyntaxTree(state, state.doc.length, 400);
-  if (!tree) return [];
+const TOO_BIG = 10e6;
+// HTML lets these stay open.
+const OPTIONAL = new Set("body colgroup dd dt head html li optgroup option p rp rt tbody td tfoot th thead tr".split(" "));
+
+// Parses in short slices so that typing never waits. Returns null when the text changed meanwhile.
+async function fullTree(view, state) {
+  if (syntaxTreeAvailable(state, state.doc.length)) return syntaxTree(state);
+  const parse = state.facet(language).parser.startParse(new DocInput(state.doc));
+  for (;;) {
+    const until = performance.now() + 10;
+    while (performance.now() < until) { const tree = parse.advance(); if (tree) return tree; }
+    await new Promise(r => setTimeout(r));
+    if (view.state.doc !== state.doc || !view.dom.isConnected) return null;
+  }
+}
+async function treeErrors(view, state, lang) {
+  const tree = await fullTree(view, state);
+  if (!tree) return null;
   const out = [];
   tree.iterate({ enter(n) {
     if (out.length >= 100) return false;
-    if (!n.type.isError) return;
+    const missing = n.name === "MissingCloseTag";
+    if (!n.type.isError && !missing && n.name !== "MismatchedCloseTag") return;
+    if (missing) {
+      const tag = n.node.parent?.firstChild, name = tag?.getChild("TagName"), label = name ? state.sliceDoc(name.from, name.to) : "";
+      if (!tag || (lang.id !== "xml" && OPTIONAL.has(label.toLowerCase()))) return;
+      out.push({ from: tag.from, to: tag.to, severity: "error", message: `<${label}>를 닫는 태그가 없습니다` });
+      return;
+    }
     let { from, to } = n, message;
+    const openTag = n.node.parent?.name === "Element" && n.node.parent.getChild("OpenTag"), tagName = openTag && openTag.getChild("TagName");
+    if (tagName && from === to) {
+      out.push({ from: openTag.from, to: openTag.to, severity: "error", message: `<${state.sliceDoc(tagName.from, tagName.to)}>를 닫는 태그가 없습니다` });
+      return false;
+    }
     const got = state.sliceDoc(from, Math.min(to, from + 20)).trim().split("\n")[0];
     const parent = n.node.parent, first = parent?.firstChild, open = first && first.to - first.from === 1 && state.sliceDoc(first.from, first.to);
-    if (/CloseTag/.test(n.name)) message = got ? `짝이 맞지 않는 닫는 태그: ${got}` : "닫는 태그가 없습니다";
-    else if (PAIR[open] && !parent.getChild(PAIR[open])) { message = `${state.doc.lineAt(first.from).number}번째 줄의 ${open} 를 닫는 ${PAIR[open]} 가 없습니다`; from = first.from; to = first.to; }
+    if (n.name === "MismatchedCloseTag") message = `짝이 맞지 않는 닫는 태그: ${got}`;
+    else if (PAIR[open] && !parent.getChild(PAIR[open])) { message = `'${open}'를 닫는 '${PAIR[open]}'가 없습니다`; from = first.from; to = first.to; }
     else message = got ? `여기에 올 수 없는 코드: ${got}` : "이 위치에 빠진 코드가 있습니다";
     if (from === to) from = Math.max(state.doc.lineAt(from).from, from - 1);
     if (!out.some(o => o.from === from && o.to === to)) out.push({ from, to, severity: "error", message });
@@ -150,13 +189,18 @@ async function nativeErrors(state, lang) {
     return { from, to, severity: "error", message: e.msg };
   });
 }
-const checker = lang => [lintGutter(), linter(v => lang.check === "native" ? nativeErrors(v.state, lang.id) : treeErrors(v.state), { delay: 350 })];
+const checker = (lang, d) => [lintGutter(), linter(async view => {
+  const state = view.state, big = state.doc.length > TOO_BIG;
+  const list = big ? [] : lang.check === "native" ? await nativeErrors(state, lang.id) : await treeErrors(view, state, lang);
+  if (list && d.views.includes(view)) { d.checked = { doc: state.doc, big }; setTimeout(renderStatus); }
+  return list || [];
+}, { delay: 350 })];
 
-function langExtensions(lang) {
+function langExtensions(lang, d) {
   const support = lang.make ? lang.make() : [];
   return [
     support,
-    lang.check ? checker(lang) : [],
+    lang.check ? checker(lang, d) : [],
     lang.words ? EditorState.languageData.of(() => [{ autocomplete: wordSource(lang) }]) : [],
     indentUnit.of(["go", "c", "cpp"].includes(lang.id) ? "\t" : ["python", "java", "rust", "php", "csharp", "kotlin", "swift"].includes(lang.id) ? "    " : "  "),
     ["markdown", "text"].includes(lang.id) ? EditorView.lineWrapping : [],
@@ -170,16 +214,16 @@ function extensions(d) {
     autocompletion({ defaultKeymap: false, icons: false, interactionDelay: 0, activateOnTypingDelay: 50 }),
     keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab, ...defaultKeymap]),
     syntaxHighlighting(style), theme, phrases, EditorState.tabSize.of(4),
-    placeholder("바로 쓰기 시작하거나 ⌘O로 파일을 여세요"),
+    placeholder("내용을 쓰거나 ⌘O로 파일을 여세요"),
     EditorView.contentAttributes.of({ "aria-label": "편집기", spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
-    d.langBox.of(langExtensions(d.lang)),
+    d.langBox.of(langExtensions(d.lang, d)),
     EditorView.updateListener.of(u => {
       const from = u.view;
       for (const tr of u.transactions) {
         if (!tr.docChanged || tr.annotation(synced)) continue;
         for (const v of d.views) if (v !== from) v.dispatch({ changes: tr.changes, annotations: synced.of(true) });
       }
-      if (u.docChanged) { renderTabs(); schedulePreview(); }
+      if (u.docChanged) { renderTabs(); schedulePreview(); queueDraft(d); }
       if (u.focusChanged && from.hasFocus) { const p = panes.find(p => p.view === from); if (p) activate(p); }
       renderStatus();
     }),
@@ -215,6 +259,7 @@ function show(p, d) {
   detach(p);
   p.body.textContent = "";
   p.doc = d;
+  d.checked = null; // a new view runs the check again
   p.view = new EditorView({ state: live(d), parent: p.body });
   p.view.leDoc = d;
   d.views.push(p.view);
@@ -249,6 +294,7 @@ function setSecond(kind) { // null | "edit" | "preview"
       p.md = el("article", "md"); p.md.tabIndex = 0; p.md.setAttribute("aria-label", "미리보기");
       p.body.append(p.md);
       p.md.addEventListener("click", followLink);
+      p.md.addEventListener("auxclick", e => { if (e.target.closest("a")) e.preventDefault(); });
       schedulePreview(0);
     } else {
       show(p, docs.find(d => d !== keep) || keep);
@@ -274,17 +320,28 @@ function makeDivider() {
 }
 
 // ---------- preview ----------
-let previewTimer, previewRun = 0;
+let previewTimer, rendering = false, again = false;
 function schedulePreview(wait = 120) {
   if (!panes[1]?.preview) return;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(async () => {
-    const p = panes[1], d = panes[0].doc, run = ++previewRun;
+    const p = panes[1], d = panes[0].doc;
     if (!p?.preview) return;
+    if (rendering) { again = true; return; } // one at a time, then only the newest text
     if (d.lang.id !== "markdown") { p.md.replaceChildren(el("p", "none", "Markdown 파일을 선택하면 여기에 미리보기가 나옵니다.")); return; }
-    const { html } = await call("render", { fid: d.fid, text: text(d).toString() });
-    if (run !== previewRun || panes[1] !== p) return;
+    let html;
+    rendering = true;
+    try { html = (await call("render", { fid: d.fid, text: text(d).toString() })).html; } finally { rendering = false; }
+    if (again) { again = false; schedulePreview(0); }
+    if (panes[1] !== p || panes[0].doc !== d) return;
     p.md.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
+    const remote = [...p.md.querySelectorAll("img[data-src]")], load = () => { d.remote = true; remote.forEach(i => { i.src = i.dataset.src; }); };
+    if (d.remote) load();
+    else if (remote.length) {
+      const b = el("button", "remote", `외부 이미지 ${remote.length}개 불러오기`);
+      b.addEventListener("click", () => { load(); b.remove(); });
+      p.md.prepend(b);
+    }
     syncScroll(panes[0]);
   }, wait);
 }
@@ -315,8 +372,17 @@ function renderPanes() {
   $("preview").setAttribute("aria-pressed", String(!!panes[1]?.preview));
   $("split").setAttribute("aria-pressed", String(!!panes[1] && !panes[1].preview));
 }
+function edges() {
+  const t = $("tabs");
+  t.classList.toggle("before", t.scrollLeft > 1);
+  t.classList.toggle("after", t.scrollLeft + t.clientWidth < t.scrollWidth - 1);
+}
+let toldDirty = false;
 function renderTabs() {
-  const box = $("tabs"), cur = current();
+  const box = $("tabs"), cur = current(), dirty = docs.some(isDirty);
+  if (dirty !== toldDirty) { toldDirty = dirty; call("dirty", { on: dirty }); }
+  $("save").classList.toggle("idle", !isDirty(cur) && !!cur.fid);
+  requestAnimationFrame(edges);
   while (box.children.length > docs.length) box.lastChild.remove();
   while (box.children.length < docs.length) {
     const tab = el("div", "tab"), x = el("button");
@@ -349,7 +415,7 @@ function renderStatus() {
   const b = $("problems");
   b.classList.toggle("bad", n > 0);
   b.disabled = !n;
-  b.textContent = n ? `문법 오류 ${n}개: ${s.doc.lineAt(first.from).number}줄, ${first.msg}` : d.lang.check ? "문법 오류 없음" : d.lang.id === "markdown" || d.lang.id === "text" ? "" : "문법 검사를 지원하지 않는 언어";
+  b.textContent = n ? `문법 오류 ${n}개: ${s.doc.lineAt(first.from).number}줄, ${first.msg}` : d.lang.check ? (d.checked?.doc !== s.doc ? "문법 검사 중" : d.checked.big ? "파일이 커서 문법 검사를 하지 않음" : "문법 오류 없음") : d.lang.id === "markdown" || d.lang.id === "text" ? "" : "문법 검사를 지원하지 않는 언어";
 }
 let noticeTimer;
 function notice(msg) {
@@ -358,8 +424,8 @@ function notice(msg) {
   noticeTimer = setTimeout(() => $("notice").textContent = "", 5000);
 }
 function setLang(d, lang) {
-  d.lang = lang;
-  const effects = d.langBox.reconfigure(langExtensions(lang));
+  d.lang = lang; d.checked = null;
+  const effects = d.langBox.reconfigure(langExtensions(lang, d));
   if (d.views.length) d.views.forEach(v => v.dispatch({ effects }));
   else d.state = d.state.update({ effects }).state;
   schedulePreview(0); renderStatus();
@@ -372,12 +438,29 @@ function opened(list) {
   let last;
   for (const f of list || []) {
     if (f.err) { ask("파일을 열지 못했습니다", f.err, ["확인"]); continue; }
-    last = docs.find(d => d.fid === f.fid) || addDoc(f);
+    const have = f.fid && docs.find(d => d.fid && d.dir === f.dir && d.name === f.name);
+    if (have) { if (have.fid !== f.fid) call("close", { fid: f.fid }); last = have; continue; }
+    last = addDoc(f);
+    if (f.lang) setLang(last, byId(f.lang));
+    if (f.draft != null) {
+      last.state = last.state.update({ changes: { from: 0, to: last.state.doc.length, insert: f.draft } }).state;
+      queueDraft(last);
+      notice("화면이 다시 시작되어 열린 파일과 저장하지 않은 내용을 복원했습니다");
+    }
+    if (f.mixed) notice(`${f.name}: 줄바꿈 방식이 섞여 있어 저장하면 하나로 통일됩니다`);
   }
   if (!last) return;
   openInPane(last);
   const blank = docs.find(d => !d.fid && d !== last && !d.views.length && !text(d).length && !isDirty(d));
   if (blank) { docs.splice(docs.indexOf(blank), 1); untitled = 0; renderTabs(); }
+}
+// Keeps a copy of unsaved text outside the page, in case the page process dies.
+function queueDraft(d) {
+  clearTimeout(d.draftTimer);
+  d.draftTimer = setTimeout(() => {
+    if (docs.includes(d) && isDirty(d)) call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: text(d).toString() });
+    else call("draft", { key: d.key, clean: true });
+  }, 800);
 }
 async function save(d, as) {
   const doc = text(d), content = doc.toString();
@@ -400,19 +483,24 @@ async function save(d, as) {
     if (renamed && forName(r.name) !== d.lang) setLang(d, forName(r.name));
   }
   notice(`${d.name} 저장됨`);
+  queueDraft(d);
   render();
   return true;
 }
 async function mayDiscard(d) {
-  if (!isDirty(d)) return true;
+  if (!isDirty(d) || d.discard?.eq(text(d))) return true;
   openInPane(d);
   const c = await ask(`${d.name}의 변경 내용을 저장할까요?`, "저장하지 않으면 바뀐 내용이 사라집니다.", ["저장", "취소", "저장 안 함"]);
-  return c === 0 ? save(d) : c === 2;
+  if (c === 0) return await save(d) && mayDiscard(d); // asks again if more was typed while saving
+  if (c === 2) d.discard = text(d);
+  return c === 2;
 }
 let busy = false; // one dialog flow at a time
 async function guarded(f) { if (busy) return; busy = true; try { return await f(); } catch (e) { notice("작업을 끝내지 못했습니다: " + e.message); } finally { busy = false; } }
 const closeDoc = d => guarded(async () => {
+  d.discard = null;
   if (!await mayDiscard(d)) return;
+  queueDraft(d);
   const i = docs.indexOf(d);
   docs.splice(i, 1);
   if (d.fid) call("close", { fid: d.fid });
@@ -422,7 +510,8 @@ const closeDoc = d => guarded(async () => {
   render(); schedulePreview(0); editPane().view.focus();
 });
 const quit = () => guarded(async () => {
-  for (const d of [...docs]) if (!await mayDiscard(d)) return;
+  docs.forEach(d => { d.discard = null; });
+  for (let d; d = docs.find(d => isDirty(d) && !d.discard?.eq(text(d)));) if (!await mayDiscard(d)) return;
   call("quit");
 });
 
@@ -461,6 +550,8 @@ $("lang").addEventListener("change", e => { setLang(current(), byId(e.target.val
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { if (e.dataTransfer?.files.length) e.preventDefault(); });
 
+$("tabs").addEventListener("scroll", edges, { passive: true });
+addEventListener("resize", edges);
 zoom(size);
 panes.push(makePane());
 active = panes[0];
