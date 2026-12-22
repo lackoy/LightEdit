@@ -88,6 +88,9 @@ button[aria-pressed="true"] { background: var(--lamp); color: #1b2436; }
 .md :is(th, td):not([align]) { text-align: left; }
 .md img { max-width: 100%; border-radius: 6px; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
+.md math { font-family: "STIX Two Math", STIXTwoMath-Regular, math; font-size: 1.1em; }
+.md .math.display { display: block; margin: 0 0 1em; overflow-x: auto; overflow-y: hidden; }
+.md .math .bad { font: .88em var(--mono); color: var(--bad); white-space: pre-wrap; }
 .md .none { color: var(--soft); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (prefers-contrast: more) { :root { --soft: var(--ink); --line: var(--soft); } }

@@ -34,7 +34,7 @@ const (
 	csp      = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
-//go:embed web/index.html web/style.css web/dist/app.js
+//go:embed web/index.html web/style.css web/dist/app.js web/dist/math.css
 var assets embed.FS
 
 type file struct {
@@ -61,6 +61,7 @@ type opened struct {
 	Text string `json:"text"`
 	Err  string `json:"err,omitempty"`
 
+	New   bool    `json:"new,omitempty"`   // not on disk yet, saving creates it
 	Mixed bool    `json:"mixed,omitempty"` // several kinds of line ending
 	Draft *string `json:"draft,omitempty"`
 	Lang  string  `json:"lang,omitempty"`
@@ -154,6 +155,27 @@ func (c *core) open(path string) opened {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.load(path)
+}
+
+// openNamed is for names typed in a terminal: like vi, a name that does not
+// exist yet opens empty and is created on the first save.
+func (c *core) openNamed(path string) opened {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return c.load(path)
+	}
+	dir, err := realPath(filepath.Dir(path))
+	if err != nil {
+		return opened{Err: explain(path, err)}
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return opened{Err: dir + ": 폴더가 없습니다."}
+	}
+	name := filepath.Base(path)
+	c.last++
+	c.files[c.last] = &file{path: filepath.Join(dir, name)}
+	return opened{Fid: c.last, Name: name, Dir: dir, New: true}
 }
 
 // load always reads the file again under a new number. The page closes that
@@ -384,7 +406,7 @@ func (c *core) serve(path string) ([]byte, string, error) {
 		data, err := io.ReadAll(io.LimitReader(f, maxImage))
 		return data, mime.TypeByExtension(ext), err
 	}
-	name := map[string]string{"": "web/index.html", "index.html": "web/index.html", "style.css": "web/style.css", "app.js": "web/dist/app.js"}[path]
+	name := map[string]string{"": "web/index.html", "index.html": "web/index.html", "style.css": "web/style.css", "app.js": "web/dist/app.js", "math.css": "web/dist/math.css"}[path]
 	if name == "" {
 		return nil, "", fs.ErrNotExist
 	}

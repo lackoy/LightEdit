@@ -8,6 +8,7 @@ package main
 #include <stdlib.h>
 void runApp(void);
 void addPending(const char *path);
+extern int here;
 */
 import "C"
 
@@ -24,6 +25,9 @@ func init() { runtime.LockOSThread() } // Cocoa needs the main thread
 
 func main() {
 	for _, a := range os.Args[1:] {
+		if a == "--here" { // started by the ledit command
+			C.here = 1
+		}
 		if strings.HasPrefix(a, "-") {
 			continue
 		}
@@ -60,7 +64,7 @@ func goRestore(paths *C.char) *C.char {
 	json.Unmarshal([]byte(C.GoString(paths)), &list)
 	out := app.restore()
 	for _, p := range list {
-		out = append(out, app.open(p))
+		out = append(out, app.openNamed(p))
 	}
 	return C.CString(string(toJSON(out)))
 }

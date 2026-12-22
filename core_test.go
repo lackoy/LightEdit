@@ -194,3 +194,44 @@ func TestManyEqualHeadings(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestMath(t *testing.T) {
+	for src, want := range map[string]string{
+		"값은 $a_1 < b$ 이다":                   `<p>값은 <span class="math">a_1 &lt; b</span> 이다</p>`,
+		"$x$와 $y$":                          `<p><span class="math">x</span>와 <span class="math">y</span></p>`,
+		"$5 and $6, $ a $":                  `<p>$5 and $6, $ a $</p>`,
+		"`$x$` \\$y$":                       `<p><code>$x$</code> $y$</p>`,
+		"$$a$$":                             `<p><span class="math display">a</span></p>`,
+		"글\n$$\n\\frac{a}{b}\n\n*c*\n$$\n뒤": "<p>글</p>\n<div class=\"math display\">\\frac{a}{b}\n\n*c*\n</div>\n<p>뒤</p>",
+		"$$\n</div><script>\n$$":            "<div class=\"math display\">&lt;/div&gt;&lt;script&gt;\n</div>",
+		"$$ $$ $$":                          `<p><span class="math display"> </span> $$</p>`,
+	} {
+		if got := strings.TrimSpace(render(0, src)); got != want {
+			t.Errorf("%q:\n got %s\nwant %s", src, got, want)
+		}
+	}
+}
+
+func TestOpenNamedCreatesOnSave(t *testing.T) {
+	c := &core{files: map[int]*file{}, drafts: map[int]params{}}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "new.md")
+	o := c.openNamed(p)
+	if _, err := os.Stat(p); !o.New || err == nil {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if r := c.save(params{Fid: o.Fid, Text: "hi"}); r != (result{}) {
+		t.Fatalf("%+v", r)
+	}
+	if got, _ := os.ReadFile(p); string(got) != "hi" {
+		t.Fatalf("%q", got)
+	}
+	o = c.openNamed(filepath.Join(dir, "b"))
+	put(t, filepath.Join(dir, "b"), "someone else")
+	if r := c.save(params{Fid: o.Fid, Text: "x"}); !r.Conflict {
+		t.Fatal("overwrote a file made meanwhile")
+	}
+	if o := c.openNamed(filepath.Join(dir, "none", "b")); o.Err == "" {
+		t.Fatal("missing folder accepted")
+	}
+}

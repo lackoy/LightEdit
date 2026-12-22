@@ -13,6 +13,7 @@ import { yaml } from "@codemirror/lang-yaml";
 import { xml } from "@codemirror/lang-xml";
 import { sql } from "@codemirror/lang-sql";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { slashSource, mathSyntax } from "./slash.js";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { ruby } from "@codemirror/legacy-modes/mode/ruby";
@@ -27,7 +28,7 @@ const C = "auto break case char const continue default do double else enum exter
 // words: "all" completes any word in the file, "member" only after a dot (the language package does the rest).
 export const LANGS = [
   { id: "text", name: "일반 텍스트", ext: "txt log" },
-  { id: "markdown", name: "Markdown", ext: "md markdown mdown", make: () => markdown({ base: markdownLanguage, codeLanguages: fences }) },
+  { id: "markdown", name: "Markdown", ext: "md markdown mdown", make: () => markdown({ base: markdownLanguage, codeLanguages: fences, extensions: mathSyntax }) },
   { id: "go", name: "Go", ext: "go", make: go, check: "native", words: "all", kw: words("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var any append bool byte cap close copy delete error false float64 int int64 len make max min new nil panic print println recover rune string true uint8") },
   { id: "javascript", name: "JavaScript", ext: "js jsx mjs cjs", make: () => javascript({ jsx: true }), check: "tree", words: "member" },
   { id: "typescript", name: "TypeScript", ext: "ts mts cts", make: () => javascript({ typescript: true }), check: "tree", words: "member" },
@@ -54,7 +55,9 @@ export const LANGS = [
   { id: "lua", name: "Lua", ext: "lua", make: () => StreamLanguage.define(lua), words: "all" },
 ].map(l => ({ ...l, ext: words(l.ext) }));
 
-const fences = LANGS.filter(l => l.make && l.id !== "markdown").map(l =>
+const fenced = LANGS.filter(l => l.make && l.id !== "markdown");
+export const markdownCommands = slashSource(fenced);
+const fences = fenced.map(l =>
   LanguageDescription.of({ name: l.name, alias: [l.id, ...l.ext], load: async () => { const s = l.make(); return s.language ? s : new LanguageSupport(s); } }));
 
 export const byId = id => LANGS.find(l => l.id === id) || LANGS[0];

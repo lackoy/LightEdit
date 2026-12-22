@@ -2,6 +2,11 @@
 
 A small macOS editor for code and Markdown. Build it with `./build.sh` (Go, Node and the Xcode command line tools).
 
+`./install.sh` also adds the `ledit` command. `ledit notes.md` opens one window over the current screen and saves to that file. A name that does not exist yet is created on the first save. `ledit -w` waits until the window closes, for example as `git config core.editor "ledit -w"`.
+
+In a Markdown file, type `/` at the start of a line or after a space to insert headings, lists, tables, code blocks, links, images, the date and math.
+`/표 3x4` makes 3 columns and 4 rows, and `/코드 js` picks the language. Tab and Shift-Tab move between table cells. LaTeX goes between `$…$` or on lines between `$$` marks.
+
 Known limits:
 
 - Syntax checks cover Go, JSON, JavaScript, TypeScript, Python, HTML, CSS, YAML, XML, Java, C, C++, Rust, PHP and SQL. Other languages are only coloured.

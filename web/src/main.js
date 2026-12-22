@@ -2,11 +2,13 @@ import { EditorState, Compartment, Annotation, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, placeholder, rectangularSelection } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
 import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, indentUnit, syntaxTree, syntaxTreeAvailable, language, DocInput } from "@codemirror/language";
-import { autocompletion, acceptCompletion, closeBrackets, closeBracketsKeymap, startCompletion, closeCompletion, moveCompletionSelection } from "@codemirror/autocomplete";
+import { autocompletion, acceptCompletion, selectedCompletion, closeBrackets, closeBracketsKeymap, startCompletion, closeCompletion, moveCompletionSelection } from "@codemirror/autocomplete";
 import { linter, lintGutter, nextDiagnostic, forEachDiagnostic } from "@codemirror/lint";
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
-import { LANGS, byId, forName } from "./langs.js";
+import temml from "temml";
+import { LANGS, byId, forName, markdownCommands } from "./langs.js";
+import { tableMove } from "./slash.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -78,9 +80,10 @@ const theme = EditorView.theme({
   ".cm-lint-marker": { width: "8px", height: "8px" },
   ".cm-lint-marker-error": { content: "normal", backgroundColor: "var(--bad)", borderRadius: "50%" },
   ".cm-tooltip": { backgroundColor: "var(--lit)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: "8px", overflow: "hidden", boxShadow: "0 6px 20px rgb(10 20 50 / .18)" },
-  ".cm-tooltip-autocomplete > ul": { fontFamily: "var(--mono)", maxHeight: "16em", padding: "4px" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--mono)", maxHeight: "23em", padding: "4px" },
   ".cm-tooltip-autocomplete > ul > li": { padding: "4px 8px !important", lineHeight: "1.4", borderRadius: "5px" },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "color-mix(in srgb, var(--lamp) 28%, var(--lit)) !important", color: "var(--ink) !important" },
+  ".cm-completionDetail": { marginLeft: "1.5em", fontStyle: "normal", color: "var(--soft)" },
   ".cm-completionMatchedText": { textDecoration: "none", fontWeight: "700" },
   ".cm-diagnostic": { padding: "8px 12px", borderLeft: "0", fontFamily: "var(--ui)", fontSize: "13px" },
   ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--bad) 1.5px", textUnderlineOffset: "3px" },
@@ -109,6 +112,8 @@ const keys = Prec.high(keymap.of([
   { key: "Mod-z", run: primary(undo), preventDefault: true },
   { key: "Mod-Shift-z", run: primary(redo), preventDefault: true },
   { key: "Tab", run: acceptCompletion },
+  { key: "Tab", run: tableMove(1), shift: tableMove(-1) },
+  { key: "Enter", run: v => !!selectedCompletion(v.state)?.slash && acceptCompletion(v) },
   { key: "Ctrl-Space", run: startCompletion },
   { key: "Escape", run: closeCompletion },
   { key: "ArrowDown", run: moveCompletionSelection(true) },
@@ -202,6 +207,7 @@ function langExtensions(lang, d) {
     support,
     lang.check ? checker(lang, d) : [],
     lang.words ? EditorState.languageData.of(() => [{ autocomplete: wordSource(lang) }]) : [],
+    lang.id === "markdown" ? EditorState.languageData.of(() => [{ autocomplete: markdownCommands }]) : [],
     indentUnit.of(["go", "c", "cpp"].includes(lang.id) ? "\t" : ["python", "java", "rust", "php", "csharp", "kotlin", "swift"].includes(lang.id) ? "    " : "  "),
     ["markdown", "text"].includes(lang.id) ? EditorView.lineWrapping : [],
   ];
@@ -335,6 +341,7 @@ function schedulePreview(wait = 120) {
     if (again) { again = false; schedulePreview(0); }
     if (panes[1] !== p || panes[0].doc !== d) return;
     p.md.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
+    renderMath(p.md);
     const remote = [...p.md.querySelectorAll("img[data-src]")], load = () => { d.remote = true; remote.forEach(i => { i.src = i.dataset.src; }); };
     if (d.remote) load();
     else if (remote.length) {
@@ -344,6 +351,21 @@ function schedulePreview(wait = 120) {
     }
     syncScroll(panes[0]);
   }, wait);
+}
+const mathCache = new Map(); // so typing does not typeset every formula again
+function renderMath(root) {
+  for (const box of root.querySelectorAll(".math")) {
+    const tex = box.textContent, display = box.classList.contains("display"), key = display + tex;
+    let done = mathCache.get(key);
+    if (!done) {
+      done = el("span");
+      try { temml.render(tex, done, { displayMode: display, trust: false, throwOnError: true, errorColor: "#e5534b", maxExpand: 500, maxSize: [20, 200] }); }
+      catch (e) { done.className = "bad"; done.textContent = tex.trim(); done.title = "수식 오류: " + e.message; }
+      if (mathCache.size > 1000) mathCache.clear();
+      mathCache.set(key, done);
+    }
+    box.replaceChildren(done.cloneNode(true));
+  }
 }
 function syncScroll(p) {
   const out = panes[1];
@@ -447,6 +469,7 @@ function opened(list) {
       queueDraft(last);
       notice("화면이 다시 시작되어 열린 파일과 저장하지 않은 내용을 복원했습니다");
     }
+    if (f.new) notice(`새 파일입니다. 저장하면 ${f.dir}/${f.name}에 만들어집니다`);
     if (f.mixed) notice(`${f.name}: 줄바꿈 방식이 섞여 있어 저장하면 하나로 통일됩니다`);
   }
   if (!last) return;
@@ -501,6 +524,7 @@ const closeDoc = d => guarded(async () => {
   d.discard = null;
   if (!await mayDiscard(d)) return;
   queueDraft(d);
+  if (docs.length === 1 && location.search === "?here") { call("quit"); return; } // like leaving vi
   const i = docs.indexOf(d);
   docs.splice(i, 1);
   if (d.fid) call("close", { fid: d.fid });

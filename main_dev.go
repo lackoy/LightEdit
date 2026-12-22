@@ -32,7 +32,7 @@ func main() {
 		case "ready":
 			list := app.restore()
 			for _, a := range os.Args[1:] {
-				list = append(list, app.open(a))
+				list = append(list, app.openNamed(a))
 			}
 			w.Write(toJSON(list))
 		case "confirm":

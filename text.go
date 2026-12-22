@@ -30,7 +30,7 @@ import (
 // Raw HTML stays off (goldmark's default), so a document cannot run anything in the page.
 var md = goldmark.New(
 	goldmark.WithExtensions(
-		extension.Linkify, extension.Strikethrough, extension.TaskList,
+		mathExt{}, extension.Linkify, extension.Strikethrough, extension.TaskList,
 		extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
 	),
 	goldmark.WithParserOptions(mdparser.WithAutoHeadingID(), mdparser.WithASTTransformers(util.Prioritized(localImages{}, 100))),

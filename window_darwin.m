@@ -5,6 +5,7 @@
 #import <WebKit/WebKit.h>
 #include "_cgo_export.h"
 
+int here = 0; // 1: opened from a terminal, shows one window over whatever is on screen
 static NSMutableArray<NSString *> *pending;
 static NSString *take(char *s) { // Go string -> NSString
   if (!s) return nil;
@@ -104,6 +105,7 @@ void addPending(const char *path) {
     panel.canCreateDirectories = YES;
     panel.extensionHidden = NO;
     NSString *dir = take(goDir([args[@"fid"] intValue]));
+    if (!dir.length && here) dir = NSFileManager.defaultManager.currentDirectoryPath;
     if (dir.length) panel.directoryURL = [NSURL fileURLWithPath:dir];
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
       reply(r == NSModalResponseOK ? take(goSaveAs((char *)panel.URL.path.UTF8String, (char *)p.UTF8String)) : @"{\"cancel\":true}", nil);
@@ -167,7 +169,7 @@ void addPending(const char *path) {
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w {
   self.ready = NO;
   self.mayLoad = YES;
-  [w loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"lightedit://app/index.html"]]];
+  [w loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:here ? @"lightedit://app/index.html?here" : @"lightedit://app/index.html"]]];
 }
 
 // ---- closing asks the page about unsaved files first ----
@@ -250,9 +252,11 @@ void addPending(const char *path) {
   self.window.delegate = self;
   self.window.contentView = page;
   [self.window center];
-  [self.window setFrameAutosaveName:@"main"];
+  [self.window setFrameAutosaveName:here ? @"here" : @"main"];
+  // Come to the space in use, full screen ones included, instead of switching to the desktop.
+  if (here) self.window.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
   self.mayLoad = YES;
-  [page loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"lightedit://app/index.html"]]];
+  [page loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:here ? @"lightedit://app/index.html?here" : @"lightedit://app/index.html"]]];
   [self.window makeKeyAndOrderFront:nil];
   [self.window makeFirstResponder:page];
 }
@@ -265,7 +269,9 @@ void runApp(void) {
     static App *app;
     app = [App new];
     [NSApplication sharedApplication];
-    NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
+    // Go reads the arguments itself.
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen" : @"NO"}];
+    NSApp.activationPolicy = here ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular;
     NSApp.delegate = app;
     [NSApp run];
   }
