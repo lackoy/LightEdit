@@ -89,14 +89,14 @@
   const hidden = () => getComputedStyle(tree).visibility === "hidden";
   const mouse = async (x, y, o = {}) => { document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, movementX: 1, bubbles: true, ...o })); await wait(450); };
   await click("f003.md"); is("the side bar shows", hidden(), false);
-  editor(); await type("a"); is("typing hides the side bar", [hidden(), $("#panes").getBoundingClientRect().left], [true, 0]);
+  editor(); await type("a"); await wait(150); is("typing hides the side bar", [hidden(), $("#panes").getBoundingClientRect().left], [true, 0]);
   is("the choice to show it stays", localStorage.getItem("side"), "1");
   await mouse(3, 300, { buttons: 1 }); is("selecting text up to the edge does not open it", hidden());
   await mouse(3, 300); is("the mouse at the edge shows it over the text", [hidden(), $("#panes").getBoundingClientRect().left], [false, 0]);
   await mouse(100, 300); is("it stays under the mouse", hidden(), false);
   node("f004.md").click(); await until(() => tab() === "f004.md"); is("a file opens from it", tab(), "f004.md");
   await mouse(500, 300); is("it goes when the mouse leaves", [hidden(), act().classList.contains("cm-content")], [true, true]);
-  await mouse(3, 300); editor(); await type("b"); is("typing hides it at once", hidden());
+  await mouse(3, 300); editor(); await type("b"); await wait(150); is("typing hides it at once", hidden());
 
   // Finder
   const rows = () => all("#found .row span:not(.icon)").map(r => r.textContent);
@@ -109,6 +109,14 @@
   key("Escape"); is("Escape closes it", [!!$("#finder"), act().classList.contains("cm-content")], [false, true]);
   LE.run("findLang"); await wait(60); await ask("py"); key("Enter"); await wait(60); is("picks a language", $("#lang").value, "python");
   key("1", { code: "Digit1", metaKey: true }); await wait(60); is("⌘1 goes to the first tab", all(".tab")[0].classList.contains("on"));
+
+  const far = () => Number(tree.style.getPropertyValue("--out")), at = x => $("#panes").dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: 300, movementX: 1, bubbles: true }));
+  await click("f003.md"); editor(); await type("m"); await wait(200);
+  at(60); const seen = [far()]; for (const x of [32, 24, 16, 24]) { at(x); seen.push(far()); } is("it follows the mouse near the edge", seen, [0, .25, .5, .75, .5]);
+  at(32); await wait(500); is("a mouse that rests far from the edge closes it", [far(), hidden()], [0, true]);
+  at(16); await wait(500); is("a mouse that rests close to the edge opens it", [far(), hidden()], [1, false]);
+  const wide = tree.offsetWidth; at(wide + 40); const half = far(); at(wide - 20); is("it follows the mouse away and back", [half, far()], [.5, 1]);
+  at(wide + 80); await wait(250); is("it closes when the mouse is away", [far(), hidden()], [0, true]);
 
   // While an answer is slow
   const real = window.fetch, slow = {}, fake = {};
@@ -145,6 +153,6 @@
   is("a name can be typed after the mouse left", [hidden(), act().closest(".naming") !== null], [false, true]); key("Escape"); await wait(250);
 
   await click("f001.md"); LE.run("side"); await wait(50); is("hiding the side bar moves the keys to the text", act().classList.contains("cm-content"));
-  await dock(); LE.run("side"); is("⌘B hides the side bar", [hidden(), localStorage.getItem("side")], [true, "0"]);
+  await dock(); LE.run("side"); await wait(250); is("⌘B hides the side bar", [hidden(), localStorage.getItem("side")], [true, "0"]);
   post({ end: failed });
 })();

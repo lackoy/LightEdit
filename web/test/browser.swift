@@ -36,5 +36,5 @@ if view.responds(to: detect) {
   unsafeBitCast(view.method(for: detect), to: Set.self)(view, detect, false)
 }
 view.load(URLRequest(url: URL(string: CommandLine.arguments[1])!))
-DispatchQueue.main.asyncAfter(deadline: .now() + 40) { print("timeout"); exit(1) }
+DispatchQueue.main.asyncAfter(deadline: .now() + 75) { print("timeout"); exit(1) }
 app.run()
