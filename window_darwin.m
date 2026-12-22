@@ -46,9 +46,11 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
 @interface Page : WKWebView
 @property(weak) App *app;
 @property NSEvent *press; // the last mouse press, needed to start moving the window
+@property NSTimeInterval used; // the last key, click or menu command
 @end
 @implementation Page
-- (void)mouseDown:(NSEvent *)e { self.press = e; [super mouseDown:e]; }
+- (void)mouseDown:(NSEvent *)e { self.press = e; self.used = NSProcessInfo.processInfo.systemUptime; [super mouseDown:e]; }
+- (void)keyDown:(NSEvent *)e { self.used = NSProcessInfo.processInfo.systemUptime; [super keyDown:e]; }
 // Reloading or following a link from the menu would throw away unsaved text.
 - (void)willOpenMenu:(NSMenu *)menu withEvent:(NSEvent *)e {
   [super willOpenMenu:menu withEvent:e];
@@ -73,7 +75,7 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
 @implementation App
 
 - (void)js:(NSString *)code { [self.web evaluateJavaScript:code completionHandler:nil]; }
-- (void)command:(NSMenuItem *)item { [self js:[NSString stringWithFormat:@"LE.run(%@)", json(item.representedObject)]]; }
+- (void)command:(NSMenuItem *)item { ((Page *)self.web).used = NSProcessInfo.processInfo.systemUptime; [self js:[NSString stringWithFormat:@"LE.run(%@)", json(item.representedObject)]]; }
 
 - (void)openPaths:(NSArray<NSString *> *)paths {
   if (!self.ready) {
@@ -100,17 +102,19 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
   NSString *m = b[@"m"], *p = b[@"p"];
   NSDictionary *args = [NSJSONSerialization JSONObjectWithData:[p dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
 
-  if (view && ![@[ @"ready", @"grab", @"theme", @"browse", @"quit", @"edit", @"render" ] containsObject:m]) {
+  if (view && !goViewerMay((char *)m.UTF8String)) {
     reply(nil, @"this window only shows files");
     return;
   }
   if ([m isEqual:@"edit"]) { // from the viewer to an editor window
-    NSString *path = view ? take(goPath([args[@"fid"] intValue])) : nil;
+    // Only right after a key or a click, so that no page code can do it alone.
+    BOOL asked = NSProcessInfo.processInfo.systemUptime - ((Page *)self.web).used < 2;
+    NSString *path = view && asked ? take(goPath([args[@"fid"] intValue])) : nil;
     NSTask *t = [NSTask new];
     t.executableURL = NSBundle.mainBundle.executableURL;
     t.arguments = @[ @"--here", @"--", path ?: @"" ];
     BOOL ok = path.length && [t launchAndReturnError:nil];
-    reply(@"{}", nil);
+    if (ok) reply(@"{}", nil); else reply(nil, @"could not open the editor");
     if (ok) [NSApp terminate:nil];
   } else if ([m isEqual:@"ready"]) {
     self.ready = YES;
@@ -263,7 +267,7 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
     m = [self menu:@"편집" in:bar];
     [m addItemWithTitle:@"복사" action:@selector(copy:) keyEquivalent:@"c"];
     [m addItemWithTitle:@"붙여넣기" action:@selector(paste:) keyEquivalent:@"v"]; // for the search field
-    [m addItemWithTitle:@"모두 선택" action:@selector(selectAll:) keyEquivalent:@"a"];
+    [self add:@"모두 선택" run:@"selectAll" key:@"a" mods:cmd to:m];
     [self add:@"찾기" run:@"find" key:@"f" mods:cmd to:m];
     m = [self menu:@"보기" in:bar];
     [self add:@"글자 크게" run:@"bigger" key:@"=" mods:cmd to:m];

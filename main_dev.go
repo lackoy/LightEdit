@@ -44,6 +44,10 @@ func main() {
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
+		if os.Getenv("VIEW") != "" && !viewerMay(r.PathValue("m")) {
+			http.Error(w, "this window only shows files", http.StatusForbidden)
+			return
+		}
 		switch m := r.PathValue("m"); m {
 		case "ready":
 			list := app.restore()

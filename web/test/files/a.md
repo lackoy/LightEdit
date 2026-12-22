@@ -25,6 +25,10 @@ func sum(list []int) int {
 }
 ```
 
+```　go
+odd
+```
+
 > 인용한 글
 
 ### 메모

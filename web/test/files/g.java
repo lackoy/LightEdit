@@ -1,1 +1,6 @@
-public class Main { void run() {} public static void main(String[] a) {} }
+public class Main {
+  Main() {}
+  void run() {}
+  public String getName() { return ""; }
+  Color color() { return null; }
+}

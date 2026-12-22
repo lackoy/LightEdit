@@ -1,0 +1,4 @@
+build() {
+  echo
+}
+function clean { :; }

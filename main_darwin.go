@@ -98,6 +98,14 @@ func goTrashQuestion(id, unsaved C.int) *C.char {
 //export goTrash
 func goTrash(id C.int) *C.char { return C.CString(string(toJSON(app.remove(int(id))))) }
 
+//export goViewerMay
+func goViewerMay(method *C.char) C.int {
+	if viewerMay(C.GoString(method)) {
+		return 1
+	}
+	return 0
+}
+
 //export goPath
 func goPath(fid C.int) *C.char { return C.CString(app.path(int(fid))) }
 

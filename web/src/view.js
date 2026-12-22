@@ -1,18 +1,21 @@
 // The window of lcat: shows files and changes nothing.
 import { EditorState, Compartment } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, highlightSpecialChars } from "@codemirror/view";
-import { syntaxHighlighting, foldGutter, ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { syntaxHighlighting, foldGutter, forceParsing, syntaxTree } from "@codemirror/language";
 import { selectAll } from "@codemirror/commands";
 import { search, searchKeymap, openSearchPanel, highlightSelectionMatches } from "@codemirror/search";
 import { highlightTree } from "@lezer/highlight";
 import { StyleModule } from "style-mod";
 import { LANGS, byId, forName } from "./langs.js";
+import { outline } from "./outline.js";
 import { indentColors } from "./indent.js";
 import { iconFor } from "./icons.js";
 import { el, call, style, theme, phrases, renderMath } from "./look.js";
 
 const files = []; // { fid, name, dir, text, lang, raw }
 let file = null, code = null, page = null, marks = []; // marks: { name, deep, top(), go(), row }
+let here = null, chosen = null; // the marked entry; the one clicked stays marked until the user scrolls
+const ROWS = 600; // more entries than this are not drawn
 
 document.body.className = "view";
 const bar = el("header"), name = el("h1"), facts = el("span", "facts"), raw = el("button", "", "원문"), edit = el("button", "", "편집");
@@ -27,23 +30,30 @@ StyleModule.mount(document, style.module);
 const scroller = () => code ? code.scrollDOM : page;
 const bytes = n => n < 1000 ? `${n}B` : n < 1e6 ? `${(n / 1000).toFixed(1)}KB` : `${(n / 1e6).toFixed(1)}MB`;
 
+let turn = 0; // a newer show() makes the older ones stop
 async function show(f) {
-  file = f;
+  const run = ++turn;
+  file = f; chosen = here = null;
   code?.destroy(); code = null; page = null; marks = [];
   const markdown = f.lang?.id === "markdown";
-  document.title = name.textContent = f.name; name.title = f.dir + "/" + f.name;
+  document.title = name.textContent = f.name; name.title = f.dir ? f.dir + "/" + f.name : f.name;
   raw.hidden = !markdown; raw.setAttribute("aria-pressed", String(!!f.raw)); edit.hidden = !!f.err;
   facts.textContent = f.err ? "" : [f.lang.name, `${f.text.replace(/\n$/, "").split("\n").length.toLocaleString()}줄`, bytes(new Blob([f.text]).size)].join(", ");
-  if (f.err) { page = el("p", "problem", f.err); main.replaceChildren(page); }
-  else if (markdown && !f.raw) await showPage(f);
-  else showCode(f);
-  if (file !== f) return;
+  try {
+    if (f.err) problem(f.err);
+    else if (markdown && !f.raw) await showPage(f, run);
+    else showCode(f, run);
+  } catch (e) {
+    if (run === turn) { code?.destroy(); code = null; marks = []; problem("파일을 표시하지 못했습니다: " + (e?.message || e)); }
+  }
+  if (run !== turn) return;
   drawSide();
   scroller().addEventListener("scroll", markHere, { passive: true });
   markHere();
 }
+function problem(text) { page = el("p", "problem", text); main.replaceChildren(page); }
 
-function showCode(f) {
+function showCode(f, run) {
   const support = f.lang.make ? f.lang.make() : [];
   main.replaceChildren();
   code = new EditorView({ parent: main, state: EditorState.create({ doc: f.text, extensions: [
@@ -53,17 +63,29 @@ function showCode(f) {
   ] }) });
   code.focus();
   const v = code;
-  marks = parts(v.state, f.lang).map(m => ({ ...m,
-    top: () => v.lineBlockAt(m.from).top,
-    go: () => v.dispatch({ effects: EditorView.scrollIntoView(m.from, { y: "start", yMargin: 12 }) }) }));
+  const fill = () => {
+    marks = outline(v.state, f.lang, syntaxTree(v.state)).map(m => ({ ...m,
+      top: () => v.lineBlockAt(m.from).top,
+      go: () => v.dispatch({ effects: EditorView.scrollIntoView(m.from, { y: "start", yMargin: 12 }) }) }));
+  };
+  // A large file is read in short pieces, so that the window never stops.
+  const end = Date.now() + 30000, read = wait => forceParsing(v, v.state.doc.length, wait);
+  const more = () => {
+    if (run !== turn) return;
+    if (!read(50) && Date.now() < end) { setTimeout(more, 20); return; }
+    const y = side.scrollTop;
+    fill(); drawSide(); side.scrollTop = y; here = null; markHere();
+  };
+  if (f.lang.make && !read(100)) setTimeout(more, 20);
+  fill();
 }
-async function showPage(f) {
+async function showPage(f, run) {
   const { html } = await call("render", { fid: f.fid, text: f.text });
-  if (file !== f) return;
+  if (run !== turn) return;
   page = el("article", "md"); page.tabIndex = 0; page.setAttribute("aria-label", f.name);
   page.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
   renderMath(page);
-  page.querySelectorAll("pre > code[class*=language-]").forEach(paint);
+  page.querySelectorAll("pre > code[class*=language-]").forEach(b => { try { paint(b); } catch {} }); // without colours it is still readable
   const remote = [...page.querySelectorAll("img[data-src]")];
   if (remote.length) {
     const b = el("button", "remote", `외부 이미지 ${remote.length}개 불러오기`);
@@ -79,7 +101,7 @@ async function showPage(f) {
 }
 // Colours a code block in a Markdown page.
 function paint(box) {
-  const want = box.className.match(/language-(\S+)/)[1].toLowerCase(), src = box.textContent;
+  const want = (/language-(\S+)/.exec(box.className)?.[1] || "").toLowerCase(), src = box.textContent;
   const lang = LANGS.find(l => l.id === want || l.ext.includes(want)), made = lang?.make?.();
   if (!made || src.length > 200000) return;
   const out = document.createDocumentFragment();
@@ -102,43 +124,6 @@ function follow(e) {
 }
 
 // ---------- outline ----------
-const PART = /^(Function|Class|Method|Interface|Enum|Struct|Trait|Impl|Type|TypeAlias|Record|Union|Namespace)(Declaration|Definition|Decl|Item|Specifier|Spec)$/;
-const NAME = /^(VariableDefinition|TypeDefinition|PropertyDefinition|PrivatePropertyDefinition|DefName|VariableName|FieldName|TypeName|Definition|BoundIdentifier|TypeIdentifier|Name|FunctionDeclarator|FieldIdentifier|Identifier|ScopedIdentifier|QualifiedIdentifier)$/;
-const INNER = /^(FunctionDeclarator|PointerDeclarator|ReferenceDeclarator)$/;
-function nameOf(node) {
-  for (let c = node.firstChild; c; c = c.nextSibling) {
-    if (INNER.test(c.name)) return nameOf(c);
-    if (NAME.test(c.name) && !(c.nextSibling && INNER.test(c.nextSibling.name))) return c;
-  }
-  return null;
-}
-function parts(state, lang) {
-  const out = [], tree = ensureSyntaxTree(state, state.doc.length, 300) || syntaxTree(state);
-  const add = (n, from, deep) => { if (n) out.push({ name: state.sliceDoc(n.from, n.to), from, deep }); };
-  if (lang.id === "json") {
-    for (let p = tree.topNode.firstChild?.firstChild; p; p = p.nextSibling) if (p.name === "Property") { const n = p.getChild("PropertyName"); if (n) out.push({ name: state.sliceDoc(n.from + 1, n.to - 1), from: p.from, deep: 0 }); }
-    return out;
-  }
-  if (lang.id === "markdown") {
-    tree.iterate({ enter: n => { const m = /^(?:ATX|Setext)Heading([1-3])$/.exec(n.name); if (m) out.push({ name: state.doc.lineAt(n.from).text.replace(/^#+\s*|\s*#*\s*$/g, ""), from: n.from, deep: m[1] - 1 }); } });
-    const least = Math.min(...out.map(m => m.deep));
-    return out.map(m => ({ ...m, deep: m.deep - least }));
-  }
-  let deep = 0;
-  const isPart = n => PART.test(n.name)
-    && n.name !== "TypeDecl" // Go: the names are inside
-    && !(/Specifier$/.test(n.name) && !n.node.getChild("FieldDeclarationList") && !n.node.getChild("EnumeratorList")); // C: only a use of the type
-  tree.iterate({
-    enter: n => {
-      if (!isPart(n)) return;
-      add(nameOf(n.node), n.from, deep);
-      if (/^Function|^Method/.test(n.name)) return false; // not what is inside a function
-      deep++;
-    },
-    leave: n => { if (!/^Function|^Method/.test(n.name) && isPart(n)) deep--; },
-  });
-  return out;
-}
 function drawSide() {
   side.replaceChildren();
   if (files.length > 1) {
@@ -152,25 +137,29 @@ function drawSide() {
     }
     side.append(box);
   }
-  if (marks.length > 1) for (const m of marks) {
+  if (marks.length > 1) for (const m of marks.slice(0, ROWS)) {
     m.row = el("button", "mark", m.name); m.row.title = m.name;
     m.row.style.setProperty("--deep", m.deep);
-    m.row.addEventListener("click", () => { m.go(); (code || page).focus(); });
+    m.row.addEventListener("click", () => { chosen = m; m.go(); scroller().focus(); markHere(); });
     side.append(m.row);
   }
+  if (marks.length > ROWS) side.append(el("p", "", `항목 ${(marks.length - ROWS).toLocaleString()}개는 표시하지 않음`));
   side.hidden = !side.childElementCount;
 }
-let here = null;
 function markHere() {
-  const s = scroller(), y = s.scrollTop + 40, end = s.scrollTop > 0 && s.scrollTop + s.clientHeight >= s.scrollHeight - 2;
-  let now = null;
-  for (const m of marks) if (m.row && m.top() <= y) now = m; else break;
-  if (end && marks.length && !code) now = marks.at(-1);
+  const s = scroller();
+  if (!s || !marks.length) return;
+  const y = s.scrollTop + 40;
+  let low = 0, high = Math.min(marks.length, ROWS); // the last one above y
+  while (low < high) { const mid = (low + high) >> 1; if (marks[mid].top() <= y) low = mid + 1; else high = mid; }
+  const now = chosen || marks[low - 1] || null;
   if (now === here) return;
   here?.row?.removeAttribute("aria-current");
   here = now;
-  if (now) { now.row.setAttribute("aria-current", "true"); now.row.scrollIntoView({ block: "nearest" }); }
+  if (now?.row) { now.row.setAttribute("aria-current", "true"); now.row.scrollIntoView({ block: "nearest" }); }
 }
+const moved = () => { chosen = null; };
+for (const ev of ["wheel", "pointerdown"]) main.addEventListener(ev, moved, { passive: true });
 
 // ---------- keys and commands ----------
 let size = 15;
@@ -185,7 +174,11 @@ const toggleRaw = async () => { if (file?.lang?.id === "markdown") { file.raw = 
 const step = by => { if (files.length > 1) show(files[(files.indexOf(file) + by + files.length) % files.length]); };
 const commands = {
   close: () => call("quit"), quit: () => call("quit"),
-  edit: () => { if (file && !file.err) call("edit", { fid: file.fid }); },
+  edit: () => { if (file && !file.err) call("edit", { fid: file.fid }).catch(() => { facts.textContent = "편집기를 열지 못했습니다"; }); },
+  selectAll: () => {
+    const input = document.activeElement?.closest("input");
+    if (input) input.select(); else if (code) { code.focus(); selectAll(code); } else if (page) getSelection().selectAllChildren(page);
+  },
   find: async () => { if (!code) await toggleRaw(); if (code) openSearchPanel(code); }, // a page has no search of its own
   raw: toggleRaw, next: () => step(1), prev: () => step(-1),
   bigger: () => zoom(size + 1), smaller: () => zoom(size - 1), actual: () => zoom(15),
@@ -205,16 +198,16 @@ bar.addEventListener("mousedown", e => { if (e.button === 0 && !e.target.closest
 for (const ev of ["dragover", "drop"]) addEventListener(ev, e => e.preventDefault());
 addEventListener("keydown", e => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !file || e.target.closest("input")) return;
-  const s = scroller(), far = s.clientHeight * 0.9, onButton = e.target.closest("button") && /^( |Enter)$/.test(e.key);
+  const s = scroller(), far = (s?.clientHeight || 0) * 0.9, onButton = e.target.closest("button") && /^( |Enter)$/.test(e.key);
   if (onButton) return;
   // By the place of the key, so that it also works while Korean is on.
   const by = { ArrowDown: 60, KeyJ: 60, ArrowUp: -60, KeyK: -60, PageDown: far, PageUp: -far, Space: e.shiftKey ? -far : far, Home: -1e9, End: 1e9 }[e.code];
-  if (by) s.scrollTop += by;
+  if (by) { moved(); if (s) s.scrollTop += by; }
   else if (e.code === "Escape" || e.code === "KeyQ") commands.close();
   else if (e.code === "KeyE") commands.edit();
   else if (e.code === "KeyM") toggleRaw();
-  else if (e.code === "ArrowRight") step(1);
-  else if (e.code === "ArrowLeft") step(-1);
+  else if (e.code === "ArrowRight" && !e.shiftKey) step(1);
+  else if (e.code === "ArrowLeft" && !e.shiftKey) step(-1);
   else return;
   e.preventDefault();
 });

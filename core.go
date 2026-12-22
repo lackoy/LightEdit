@@ -443,6 +443,11 @@ func (c *core) path(fid int) string {
 	return ""
 }
 
+// viewerMay lists all that the window of lcat may ask for. None of it changes a file.
+func viewerMay(method string) bool {
+	return slices.Contains([]string{"ready", "grab", "theme", "browse", "quit", "edit", "render"}, method)
+}
+
 // call answers one request from the page.
 func (c *core) call(method string, body []byte) any {
 	var p params

@@ -181,3 +181,8 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
   color-mix(in srgb, var(--fn) 55%, transparent) calc(10 * var(--step) * 1ch) calc(10 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--fn) 13%, transparent) calc(10 * var(--step) * 1ch + 1px) calc(11 * var(--step) * 1ch),
   color-mix(in srgb, var(--str) 55%, transparent) calc(11 * var(--step) * 1ch) calc(11 * var(--step) * 1ch + 1px), color-mix(in srgb, var(--str) 13%, transparent) calc(11 * var(--step) * 1ch + 1px) calc(12 * var(--step) * 1ch)); }
 #sheet .ind { background-position-x: 12px; }
+/* In a wrapped line only the first row is indented. */
+.cm-lineWrapping .ind { background-size: calc(var(--deep) * var(--step) * 1ch) 1.6em; }
+#sheet .ind { background-size: calc(var(--deep) * var(--step) * 1ch) 1.7em; }
+#outline, .view #bar { user-select: none; -webkit-user-select: none; }
+#outline p { margin: 0; padding: 6px 10px; color: var(--soft); }
