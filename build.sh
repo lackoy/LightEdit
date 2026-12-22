@@ -9,12 +9,14 @@ A=LightEdit.app/Contents
 rm -rf LightEdit.app
 mkdir -p $A/MacOS $A/Resources
 go build -trimpath -ldflags "-s -w" -o $A/MacOS/LightEdit .
+cp icon/icon.icns $A/Resources/
 cat > $A/Info.plist <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>LightEdit</string>
 <key>CFBundleExecutable</key><string>LightEdit</string>
+<key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundleIdentifier</key><string>local.lightedit</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>

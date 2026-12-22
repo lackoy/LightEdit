@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="squircle">
+      <rect x="100" y="100" width="824" height="824" rx="185"/>
+    </clipPath>
+  </defs>
+
+  <!-- macOS rounded-square background: slate navy & deep navy editorial split -->
+  <g clip-path="url(#squircle)">
+    <rect x="100" y="100" width="824" height="824" fill="#161c28"/>
+    <path d="M 100 100 L 924 100 L 924 496 L 100 808 Z" fill="#273044"/>
+  </g>
+
+  <!-- Sweeping feather — shaded lower vane (1 extra muted color: #d6dde8) -->
+  <path d="
+    M 790 222
+    C 786 318, 742 422, 666 502
+    C 632 500, 598 494, 574 486
+    C 602 510, 624 530, 640 546
+    C 572 614, 478 656, 376 658
+    C 488 556, 624 398, 790 222
+    Z
+  " fill="#d6dde8"/>
+
+  <!-- Sweeping feather — bright upper vane (pure white) -->
+  <path d="
+    M 790 222
+    C 692 218, 586 252, 502 320
+    C 526 346, 546 368, 558 386
+    C 524 374, 490 366, 462 362
+    C 394 428, 354 512, 346 598
+    C 344 624, 354 646, 374 658
+    C 486 556, 622 398, 790 222
+    Z
+  " fill="#ffffff"/>
+
+  <!-- Hand-tapered lantern-yellow quill shaft -->
+  <path d="
+    M 790 222
+    Q 556 450 338 660
+    L 358 678
+    Q 574 468 790 222
+    Z
+  " fill="#ffd23f"/>
+
+  <!-- Crisp lantern-yellow fountain-pen nib -->
+  <path d="
+    M 390 618
+    C 346 630, 308 658, 284 694
+    L 234 776
+    L 318 726
+    C 354 700, 380 660, 390 618
+    Z
+  " fill="#ffd23f"/>
+
+  <!-- Nib slit and breather hole -->
+  <path d="M 234 776 L 308 702" stroke="#161c28" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="315" cy="695" r="9.5" fill="#161c28"/>
+
+  <!-- Flowing hand-tapered ink stroke trailing from the nib -->
+  <path d="
+    M 234 776
+    C 330 822, 450 816, 566 752
+    C 452 784, 338 784, 234 776
+    Z
+  " fill="#ffd23f"/>
+</svg>
