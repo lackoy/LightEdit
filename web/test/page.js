@@ -13,8 +13,9 @@
   const text = () => all(".pane.lit .cm-line").map(l => l.innerText.replace(/\n/g, "")).join("\n");
   const key = (k, o = {}) => act().dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, keyCode: { Tab: 9, Enter: 13, ArrowDown: 40 }[k] || 0, bubbles: true, cancelable: true, ...o }));
   const type = async t => { for (const c of t) { document.execCommand("insertText", false, c); await wait(8); } await wait(120); };
-  const click = async (name, detail = 1) => { node(name).dispatchEvent(new MouseEvent("click", { detail, bubbles: true })); if (node(name).hasAttribute("aria-expanded")) await wait(250); else await until(() => tab().startsWith(name)); };
-  const menu = name => node(name).dispatchEvent(new MouseEvent("contextmenu", { clientX: 60, clientY: 200, bubbles: true, cancelable: true }));
+  const dock = async () => { if (document.body.classList.contains("noside")) { LE.run("side"); await wait(250); } }; // typing hid the side bar
+  const click = async (name, detail = 1) => { await dock(); node(name).dispatchEvent(new MouseEvent("click", { detail, bubbles: true })); if (node(name).hasAttribute("aria-expanded")) await wait(250); else await until(() => tab().startsWith(name)); };
+  const menu = async name => { await dock(); node(name).dispatchEvent(new MouseEvent("contextmenu", { clientX: 60, clientY: 200, bubbles: true, cancelable: true })); };
   const pick = async label => { all("#menu button").find(b => b.innerText.startsWith(label)).click(); await wait(250); };
   const back = async () => { dispatchEvent(new Event("focus")); await wait(250); }; // as when the window becomes active
   const editor = () => $(".pane.lit .cm-content").focus();
@@ -27,7 +28,7 @@
   is("a click keeps focus in the tree", act() === node("f001.md"));
   key("a"); is("typing goes to the text", act().classList.contains("cm-content"));
   await type("HELLO "); is("typed", tab(), "f001.md*");
-  node("f002.md").focus(); key("F2"); await wait(50); LE.run("undo"); await wait(50); // f001.md stays on screen
+  await dock(); node("f002.md").focus(); key("F2"); await wait(50); LE.run("undo"); await wait(50); // f001.md stays on screen
   is("undo in a name leaves the last typed text alone", all(".tab").find(t => t.firstChild.textContent === "f001.md").classList.contains("dirty")); key("Escape"); await wait(250);
   await click("link.md"); is("a link opens", text().startsWith("outside"));
   key("a"); is("typing goes to the text of a link too", act().classList.contains("cm-content"));
@@ -57,7 +58,7 @@
   act().value = "f002.md"; key("Enter"); await wait(250); is("a used name is refused", $("#notice").innerText.includes("이미 있습니다") && act().tagName === "INPUT");
   act().value = "한글.md"; key("Enter", { isComposing: true }); is("Enter that ends a Korean letter does not submit", act().tagName, "INPUT");
   key("Enter"); await wait(450); is("a new file opens", tab(), "한글.md");
-  await type("내용"); menu("한글.md"); await back(); await pick("이름 바꾸기"); is("rename works after a redraw", act().tagName, "INPUT");
+  await type("내용"); await menu("한글.md"); await back(); await pick("이름 바꾸기"); is("rename works after a redraw", act().tagName, "INPUT");
   act().value = "x.js"; key("Enter"); await wait(300);
   is("rename keeps the tab and its text", [tab(), text(), $("#lang").value], ["x.js*", "내용", "javascript"]);
   is("rename keeps focus", act() === node("x.js"));
@@ -83,6 +84,31 @@
   is("Tab at the end of a table adds a row", text().split("\n").at(-1), "> | X      |       |");
   await fresh("$\\def\\a#1{#1#1}\\a{x}$ $\\label{notice}x$"); LE.run("preview"); await wait(400);
   is("math: macros stay as text, no ids", [all(".md .bad").length, all(".md math").length, all(".md .math [id]").length], [1, 1, 0]);
-  LE.run("side"); is("the side bar hides", tree.offsetWidth, 0);
+
+  // Side bar while editing
+  const hidden = () => getComputedStyle(tree).visibility === "hidden";
+  const mouse = async (x, y, o = {}) => { document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, movementX: 1, bubbles: true, ...o })); await wait(450); };
+  await click("f003.md"); is("the side bar shows", hidden(), false);
+  editor(); await type("a"); is("typing hides the side bar", [hidden(), $("#panes").getBoundingClientRect().left], [true, 0]);
+  is("the choice to show it stays", localStorage.getItem("side"), "1");
+  await mouse(3, 300, { buttons: 1 }); is("selecting text up to the edge does not open it", hidden());
+  await mouse(3, 300); is("the mouse at the edge shows it over the text", [hidden(), $("#panes").getBoundingClientRect().left], [false, 0]);
+  await mouse(100, 300); is("it stays under the mouse", hidden(), false);
+  node("f004.md").click(); await until(() => tab() === "f004.md"); is("a file opens from it", tab(), "f004.md");
+  await mouse(500, 300); is("it goes when the mouse leaves", [hidden(), act().classList.contains("cm-content")], [true, true]);
+  await mouse(3, 300); editor(); await type("b"); is("typing hides it at once", hidden());
+
+  // Finder
+  const rows = () => all("#found .row span:not(.icon)").map(r => r.textContent);
+  const ask = async t => { act().value = t; act().dispatchEvent(new Event("input", { bubbles: true })); await wait(80); };
+  LE.run("findFile"); await wait(300); is("the file used before comes first", rows()[0], "f003.md");
+  await ask("in.md"); is("finds a file in a closed folder", rows()[0], "in.md");
+  key("Enter", { isComposing: true }); is("Enter that ends a Korean letter does not pick", !!$("#finder"));
+  key("Enter"); await until(() => tab() === "in.md"); is("Enter opens it", [tab(), !!$("#finder"), act().classList.contains("cm-content")], ["in.md", false, true]);
+  LE.run("findFile"); await wait(100); await ask("zzzz"); is("says when nothing is found", $("#found").innerText, "찾는 항목이 없습니다");
+  key("Escape"); is("Escape closes it", [!!$("#finder"), act().classList.contains("cm-content")], [false, true]);
+  LE.run("findLang"); await wait(60); await ask("py"); key("Enter"); await wait(60); is("picks a language", $("#lang").value, "python");
+  key("1", { code: "Digit1", metaKey: true }); await wait(60); is("⌘1 goes to the first tab", all(".tab")[0].classList.contains("on"));
+  await dock(); LE.run("side"); is("⌘B hides the side bar", [hidden(), localStorage.getItem("side")], [true, "0"]);
   post({ end: failed });
 })();

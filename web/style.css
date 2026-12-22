@@ -48,7 +48,7 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 .rule { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--line); }
 #save.idle { opacity: .55; }
 
-#work { flex: 1; display: flex; min-height: 0; }
+#work { position: relative; overflow: hidden; flex: 1; display: flex; min-height: 0; }
 #tree { flex: none; width: var(--side, 190px); max-width: 45vw; overflow: auto; padding: 6px 6px 24px; }
 #tree header { display: flex; align-items: center; margin-bottom: 2px; }
 #tree header button { flex: none; width: 28px; height: 26px; padding: 0; color: var(--soft); }
@@ -73,7 +73,17 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 .node.on { background: var(--lit); font-weight: 600; }
 #edge { flex: none; width: 6px; margin: 0 -3px; z-index: 6; cursor: col-resize; }
 #edge:hover { background: var(--lamp); }
-.noside :is(#tree, #edge) { display: none; }
+.noside #edge { display: none; }
+.noside #tree { position: absolute; z-index: 15; inset: 0 auto 0 0; background: var(--bar); border-right: 1px solid var(--line); visibility: hidden; transform: translateX(-100%); }
+.peek #tree { visibility: visible; transform: none; box-shadow: 6px 0 20px rgb(0 0 0 / .25); transition: transform .12s ease-out; }
+#finder { position: fixed; z-index: 30; top: 48px; left: 50%; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); padding: 6px; background: var(--lit); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 32px rgb(0 0 0 / .3); }
+#finder input { width: 100%; height: 34px; padding: 0 10px; font: inherit; font-size: 15px; color: var(--ink); background: none; border: 0; outline: 0; }
+#found { max-height: min(50vh, 420px); overflow: auto; border-top: 1px solid var(--line); padding-top: 6px; }
+#found p { margin: 0; padding: 6px 10px; color: var(--soft); }
+.row { display: flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 6px; }
+.row.on { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.row span { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row small { flex: 1; margin-left: 12px; text-align: right; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #panes { flex: 1; min-width: 0; display: flex; min-height: 0; }
 .pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: var(--shade); transition: background-color .16s; }
 .pane.lit { background: var(--lit); }
@@ -99,6 +109,10 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 #lang, #theme { height: 24px; padding: 0 20px 0 6px; field-sizing: content; }
 #status option { color: #262626; background: #fff; }
 
+/* The system draws the main cursor. A second blinking one from CodeMirror only costs power. */
+body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important; }
+.cm-cursor-primary { display: none !important; }
+.cm-cursorLayer { animation: none !important; }
 .cm-editor { height: 100%; font-size: var(--size); }
 .md { height: 100%; overflow: auto; padding: 12px 24px 40vh; font: 16px/1.7 var(--ui); user-select: text; -webkit-user-select: text; cursor: auto; overflow-wrap: break-word; }
 .md > * { max-width: 72ch; }
@@ -127,3 +141,4 @@ button[aria-pressed="true"] { background: var(--lamp); color: #262626; }
 .md .none { color: var(--soft); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (prefers-contrast: more) { :root { --soft: var(--ink); --line: var(--soft); } }
+@media (prefers-reduced-motion: reduce) { .peek #tree { transition: none; } }

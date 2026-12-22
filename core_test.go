@@ -547,3 +547,34 @@ func TestTrashDoesNotHoldTheLock(t *testing.T) {
 	}
 	c.remove(f.ID)
 }
+
+func TestAllFiles(t *testing.T) {
+	c := newCore()
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	dir := filepath.Join(base, "shown")
+	for _, d := range []string{"a/b", ".git", "node_modules/x"} {
+		os.MkdirAll(filepath.Join(dir, d), 0o755)
+	}
+	for _, f := range []string{"top.md", ".env", "a/b/deep.go", ".git/config", "node_modules/x/i.js", "../secret.md"} {
+		put(t, filepath.Join(dir, f), "x")
+	}
+	os.Symlink("../secret.md", filepath.Join(dir, "link.md"))
+	os.Symlink("..", filepath.Join(dir, "up"))
+	l := c.allFiles(c.open(dir).Top.ID)
+	got := []string{}
+	for _, e := range l.Entries {
+		got = append(got, e.Rel)
+	}
+	if strings.Join(got, " ") != ".env top.md a/b/deep.go" || l.More != 0 {
+		t.Fatal(got, l)
+	}
+	if o := c.openNode(l.Entries[2].ID); o.Name != "deep.go" {
+		t.Fatal(o)
+	}
+	c.mu.Lock()
+	out := c.node(base, true).ID
+	c.mu.Unlock()
+	if l := c.allFiles(out); l.Err == "" {
+		t.Fatal("listed a folder that is not shown")
+	}
+}

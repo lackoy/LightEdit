@@ -6,9 +6,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
-const maxEntries = 2000
+const (
+	maxEntries = 2000
+	maxFiles   = 10000
+	maxSearch  = time.Second
+)
 
 // node is a file or folder in the side bar. As with open files, the page knows
 // only the number. Links that lead out of the folder open one file at most.
@@ -17,6 +22,7 @@ type node struct {
 	Name string `json:"name"`
 	Path string `json:"path,omitempty"` // only for the top folder
 	Dir  bool   `json:"dir,omitempty"`
+	Rel  string `json:"rel,omitempty"` // only in allFiles
 }
 
 type listing struct {
@@ -98,6 +104,43 @@ func (c *core) list(id int) listing {
 	defer c.mu.Unlock()
 	for _, e := range all[:min(len(all), maxEntries)] {
 		out.Entries = append(out.Entries, c.node(filepath.Join(dir, e.name), e.dir))
+	}
+	return out
+}
+
+// allFiles lists the files in a folder and the folders in it, nearest first, for the
+// file finder. It skips links, hidden folders and node_modules, and gives up on huge folders.
+func (c *core) allFiles(id int) listing {
+	c.mu.Lock()
+	top, ok := c.paths[id]
+	tops := slices.Clone(c.tops)
+	c.mu.Unlock()
+	if !ok || !within(top, tops) {
+		return listing{Err: "폴더를 찾을 수 없습니다."}
+	}
+	out := listing{Entries: []node{}}
+	rels := []string{}
+	end := time.Now().Add(maxSearch)
+	for dirs := []string{""}; len(dirs) > 0 && out.More == 0; dirs = dirs[1:] {
+		found, _ := os.ReadDir(filepath.Join(top, dirs[0])) // a folder that cannot be read has nothing to show
+		for _, e := range found {
+			rel := filepath.Join(dirs[0], e.Name())
+			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && e.Name() != "node_modules" {
+				dirs = append(dirs, rel)
+			} else if e.Type().IsRegular() && e.Name() != ".DS_Store" {
+				rels = append(rels, rel)
+			}
+		}
+		if len(rels) > maxFiles || time.Now().After(end) {
+			out.More = 1
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, rel := range rels[:min(len(rels), maxFiles)] {
+		n := c.node(filepath.Join(top, rel), false)
+		n.Rel = rel
+		out.Entries = append(out.Entries, n)
 	}
 	return out
 }

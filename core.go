@@ -466,6 +466,8 @@ func (c *core) call(method string, body []byte) any {
 		return node{}
 	case "list":
 		return c.list(p.ID)
+	case "files":
+		return c.allFiles(p.ID)
 	case "create":
 		return c.add(p)
 	case "rename":

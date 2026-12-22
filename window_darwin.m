@@ -243,6 +243,7 @@ static NSString *theme(NSString *set) {
   m = [self menu:@"파일" in:bar];
   [self add:@"새 파일" run:@"new" key:@"n" mods:cmd to:m];
   [self add:@"열기…" run:@"open" key:@"o" mods:cmd to:m];
+  [self add:@"파일 찾기…" run:@"findFile" key:@"p" mods:cmd to:m];
   [m addItem:NSMenuItem.separatorItem];
   [self add:@"저장" run:@"save" key:@"s" mods:cmd to:m];
   [self add:@"다른 이름으로 저장…" run:@"saveAs" key:@"s" mods:shift to:m];
@@ -258,6 +259,7 @@ static NSString *theme(NSString *set) {
   [m addItemWithTitle:@"모두 선택" action:@selector(selectAll:) keyEquivalent:@"a"];
   [m addItem:NSMenuItem.separatorItem];
   [self add:@"찾기와 바꾸기" run:@"find" key:@"f" mods:cmd to:m];
+  [self add:@"언어 선택…" run:@"findLang" key:@"l" mods:cmd to:m];
   m = [self menu:@"보기" in:bar];
   [self add:@"폴더 보기" run:@"side" key:@"b" mods:cmd to:m];
   [self add:@"Markdown 미리보기" run:@"preview" key:@"p" mods:shift to:m];
