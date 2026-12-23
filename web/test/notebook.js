@@ -1,5 +1,5 @@
 // Tests of notebook.js without a window: node, after bundling. Run by test.sh.
-import { halfOpen, readNotebook, writeNotebook, newNotebook, cellsOf, plainPython } from "../src/notebook.js";
+import { halfOpen, remember, readNotebook, writeNotebook, newNotebook, cellsOf, plainPython } from "../src/notebook.js";
 import { format } from "../src/format.js";
 import { byId } from "../src/langs.js";
 import { EditorState } from "@codemirror/state";
@@ -94,6 +94,43 @@ is("commands of Jupyter are no errors", ["%time f(x)", "  !ls -l", "f??", "x = !
   const got = await f(src);
   is("formatting", got, src.replace("a=1;b=2\nif a:print(b)", "a = 1\nb = 2\nif a:\n    print(b)"));
   is("formatting again", await f(got) === got);
+}
+{ // which old cell a changed one comes from
+  const B = (...l) => l.map(x => `${T}python\n${x}\n${T}\n`).join("\n"), nbOf = l => readNotebook(file(l.map((x, i) => code(x, { id: "c" + i, outputs: out(x) }))));
+  const got = (l, ...next) => cells(writeNotebook(nbOf(l), B(...next), true)).map(c => c.outputs[0]?.text[0] ?? null);
+  is("deleted, changed and added at once", got(["load()", "plot(x)"], "plot(x, y)", "brand_new()"), ["plot(x)", null]);
+  is("one cell written anew", got(["a", "load()", "b"], "a", "xyz", "b"), ["a", "load()", "b"]);
+  is("two cells written anew", got(["load()", "plot"], "11111", "22222"), ["load()", "plot"]);
+  is("moved and changed", got(["value = 10", "k", "z"], "k", "z", "value = 100"), ["k", "z", "value = 10"]);
+  is("the old form above the changed one", got(["value = 10", "k"], "value = 10", "value = 11", "k"), ["value = 10", null, "k"]);
+  const many = Array.from({ length: 150 }, (_, i) => `value_${i} = compute(${i})`);
+  is("150 changed and one added", got(many, "new()", ...many.map(x => x + " # changed")), [null, ...many]);
+  const big = Array.from({ length: 1200 }, (_, i) => "x" + i), nb = nbOf(big), text = nb.text;
+  writeNotebook(nb, "", true); is("undo of 1200 removed cells", cells(writeNotebook(nb, text, true)).filter(c => c.outputs.length).length, 1200);
+  const again = nbOf(["a", "b"]); remember(again, nbOf(["a", "b"]));
+  const c = cells(writeNotebook(again, B("a", "b", "b"), true)); is("a copy after a restart", [new Set(c.map(x => x.id)).size, c[2].outputs.length], [3, 0]);
+}
+for (const step of [0, 1]) { // pictures go along with their text
+  const pic = (n, d) => ({ attachments: { [n]: { "image/png": d } } }), nb = readNotebook(file([md("![](attachment:q.png)", pic("q.png", "QQ")), code("1"), md("![](attachment:p%201.png)", pic("p 1.png", "PP")), md("x")], step));
+  const c = cells(writeNotebook(nb, nb.text.replace(`${T}python\n1\n${T}\n\n`, "").replace("\nx\n", "\nx ![](attachment:q.png)\n"), true));
+  is(`joined text cells keep their pictures (${step})`, [c.length, Object.keys(c[0].attachments).sort(), c[0].attachments["p 1.png"], c[1].attachments], [2, ["p 1.png", "q.png"], { "image/png": "PP" }, { "q.png": { "image/png": "QQ" } }]);
+}
+{
+  const f = async s => (await format(byId("notebook"), EditorState.create({ doc: `${T}\n${s}\n${T}\n` }))).slice(4, -5);
+  is("; at the end of a cell stays", [await f("a=1;df.plot();"), await f("fig;  # show"), await f("a=1 # b;"), await f("x='a;'")], ["a = 1\ndf.plot();", "fig;  # show", "a = 1 # b;", "x = 'a;'"]);
+  is("more commands of Jupyter", ["d['a'] = !ls", "df.head()?", "if a: !ls", "x = (y\n  %width)", 'def f():\n  """\n  !a\\\n  """', "print('a?')", "f(a, '= !b')"].map(plainPython), ["d['a'] = 0  ", "0         ", "if a: 0  ", "x = (y\n  %width)", 'def f():\n  """\n  !a\\\n  """', "print('a?')", "f(a, '= !b')"]);
+  is("the kernel names the language", [[{ name: "text" }, { name: "python3" }], [{ name: "markdown" }], [{ name: "text" }, { language: "R" }]].map(([language_info, kernelspec]) => readNotebook(file([code("1")], 1, { metadata: { language_info, kernelspec } })).lang), ["python", "python", "r"]);
+}
+{ // files made to be slow or to grow
+  const fast = (what, f, most = 1500) => { const t = performance.now(), r = f(), ms = performance.now() - t; is(what, ms < most ? r : `${Math.round(ms)} ms`); };
+  const wide = file(Array(1500).fill(code("a")), 0).replace("},{", "}," + " ".repeat(100000) + "{");
+  fast("a long gap is not repeated", () => { const nb = readNotebook(wide); return writeNotebook(nb, nb.text + "b", true).length < wide.length * 2; });
+  const far = file([code(["a"])], 1).replace('"source"', " ".repeat(200000) + '"source"');
+  fast("a deep start is not repeated", () => { const nb = readNotebook(far); return writeNotebook(nb, nb.text.replace("\na\n", "\n" + "b\n".repeat(3000)), true).length < 1e6; });
+  fast("spaces in a text cell", () => { const nb = readNotebook(file([md("a" + " ".repeat(300000) + "b")])); return writeNotebook(nb, nb.text + "c", true).length > 300000; });
+  fast("spaces in a code cell", () => plainPython(" ".repeat(600000) + "y").length === 600001 && plainPython("a ".repeat(300000) + "!").length === 600001 && plainPython("a:" + ": ".repeat(300000)).length === 600002 && plainPython("if a" + ": ".repeat(300000)).length === 600004);
+  fast("a million marks", () => !!readNotebook(file([code((T + "\n").repeat(1e6))])), 4000);
+  fast("50,000 equal cells changed", () => { const nb = readNotebook(file(Array(50000).fill(code("a", { outputs: out("z") })))); return JSON.parse(writeNotebook(nb, nb.text.replaceAll("\na\n", "\nb\n"), true)).cells.every(c => c.outputs.length); }, 4000);
 }
 for (const f of process.argv.slice(2)) { const s = readFileSync(f, "utf8"), nb = readNotebook(s); is(f.split("/").pop(), !nb ? "JSON" : writeNotebook(nb, nb.text, true) === s); }
 {

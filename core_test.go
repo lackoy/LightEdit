@@ -799,3 +799,23 @@ func TestOldNotebook(t *testing.T) {
 		t.Error("count is not escaped")
 	}
 }
+
+// The page has to show what Jupyter would run.
+func TestExactKeys(t *testing.T) {
+	got := render(1, `{"nbformat":4,"cells":[{"cell_type":"code","source":["real()"],"Source":["shown()"],"input":["shown()"],"outputs":[{"output_type":"stream","text":"out","Text":"shown()"}]}],"Cells":[{"cell_type":"code","source":"shown()"}],"worksheets":[{"cells":[{"cell_type":"code","input":"shown()"}]}]}`, "notebook")
+	if strings.Contains(got, "shown()") || !strings.Contains(got, "real()") || !strings.Contains(got, ">out</pre>") {
+		t.Error(got)
+	}
+}
+
+func TestSaveAsForms(t *testing.T) {
+	c, dir := newCore(), t.TempDir()
+	for name, want := range map[string]string{"a.IPYNB": "json", "b.md": "text", "c": "text"} {
+		if r := c.saveAs(filepath.Join(dir, name), params{Text: "text", Forms: map[string]string{"ipynb": "json"}}); r.Err != "" {
+			t.Fatal(r.Err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, name)); string(b) != want {
+			t.Errorf("%s: %q", name, b)
+		}
+	}
+}

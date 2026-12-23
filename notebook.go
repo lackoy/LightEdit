@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 )
@@ -15,15 +16,50 @@ import (
 // hold scripts; notebooks nearly always hold the same as plain text or a picture too.
 // Before version 4 (2015) the cells were in worksheets and some names were different.
 type notebook struct {
+	Format loose[int]    `json:"nbformat"`
 	Cells  []loose[cell] `json:"cells"`
 	Sheets []struct {
 		Cells []loose[cell] `json:"cells"`
 	} `json:"worksheets"`
-	Metadata loose[struct {
-		Info   loose[struct{ Name lines }]     `json:"language_info"`
-		Kernel loose[struct{ Language lines }] `json:"kernelspec"`
-	}] `json:"metadata"`
+	Metadata loose[about] `json:"metadata"`
 }
+
+type about struct {
+	Info   loose[named] `json:"language_info"`
+	Kernel loose[named] `json:"kernelspec"`
+}
+
+type named struct {
+	Name     lines `json:"name"`
+	Language lines `json:"language"`
+}
+
+// exact reads an object by its keys as they are written. encoding/json alone also takes
+// "Source" for "source", and then the page could show other code than Jupyter runs.
+func exact[T any](b []byte, v *T) error {
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(b, &all); err != nil {
+		return err
+	}
+	t := reflect.TypeFor[T]()
+	known := make(map[string]json.RawMessage, t.NumField())
+	for i := range t.NumField() {
+		if name := t.Field(i).Tag.Get("json"); all[name] != nil {
+			known[name] = all[name]
+		}
+	}
+	b, err := json.Marshal(known)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+func (n *notebook) UnmarshalJSON(b []byte) error { type plain notebook; return exact(b, (*plain)(n)) }
+func (a *about) UnmarshalJSON(b []byte) error    { type plain about; return exact(b, (*plain)(a)) }
+func (n *named) UnmarshalJSON(b []byte) error    { type plain named; return exact(b, (*plain)(n)) }
+func (c *cell) UnmarshalJSON(b []byte) error     { type plain cell; return exact(b, (*plain)(c)) }
+func (o *output) UnmarshalJSON(b []byte) error   { type plain output; return exact(b, (*plain)(o)) }
 
 type cell struct {
 	Type        lines                              `json:"cell_type"`
@@ -92,8 +128,11 @@ func renderNotebook(fid int, src string) string {
 	if err := json.Unmarshal([]byte(src), &nb); err != nil || nb.Cells == nil && nb.Sheets == nil {
 		return none("This file cannot be shown as a notebook. The source may have an error.")
 	}
-	for _, s := range nb.Sheets {
-		nb.Cells = append(nb.Cells, s.Cells...)
+	old := nb.Cells == nil || nb.Format.V > 0 && nb.Format.V < 4
+	if old { // newer ones are without these, and Jupyter does not look at them
+		for _, s := range nb.Sheets {
+			nb.Cells = append(nb.Cells, s.Cells...)
+		}
 	}
 	about := nb.Metadata.V
 	lang := strings.ToLower(string(about.Info.V.Name))
@@ -112,6 +151,9 @@ func renderNotebook(fid int, src string) string {
 			break
 		}
 		c := one.V
+		if !old {
+			c.Input, c.OldCount.V = "", ""
+		}
 		text := strings.TrimRight(string(c.Source+c.Input), "\n")
 		if strings.TrimSpace(text) == "" && len(c.Outputs.V) == 0 {
 			continue

@@ -149,8 +149,14 @@ async function notebookErrors(view, state, d) {
     if (!list) {
       await new Promise(r => setTimeout(r));
       if (view.state.doc !== state.doc || !view.dom.isConnected) return null;
-      const doc = Text.of(plainPython(c.source).split("\n"));
-      list = c.source.length > 1e6 ? [] : errorsIn(pythonLanguage.parser.parse(doc.toString()), { doc, sliceDoc: (a, b) => doc.sliceString(a, b) }, byId("python"));
+      const doc = Text.of((c.source.length > 1e6 ? "" : plainPython(c.source)).split("\n")), parse = pythonLanguage.parser.startParse(doc.toString());
+      let tree = null;
+      for (let until = performance.now() + 10; !(tree = parse.advance());) if (performance.now() > until) {
+        await new Promise(r => setTimeout(r));
+        if (view.state.doc !== state.doc || !view.dom.isConnected) return null;
+        until = performance.now() + 10;
+      }
+      list = errorsIn(tree, { doc, sliceDoc: (a, b) => doc.sliceString(a, b) }, byId("python"));
     }
     known.set(c.source, list);
     for (const e of list) if (out.length < 100) out.push({ ...e, from: c.from + e.from, to: c.from + e.to });
@@ -452,7 +458,8 @@ function swap(d, s, clean) {
 }
 function setLang(d, lang) {
   if (joins(d) && lang !== d.lang) { notice("A block has no end. Close it first, so that no cells are joined"); renderStatus(); return; }
-  if (d.nb && lang.id !== "notebook") {
+  if (d.nb && !d.fid && ["markdown", "text"].includes(lang.id)) d.nb = null; // a new document keeps its text
+  else if (d.nb && lang.id !== "notebook") {
     const s = content(d), clean = !isDirty(d);
     d.nb = null; d.lang = lang;
     swap(d, s, clean);
@@ -477,28 +484,32 @@ function setLangOnly(d, lang) {
 const ask = (title, detail, buttons) => call("confirm", { title, detail, buttons });
 
 const isJSON = s => { try { JSON.parse(s); return true; } catch { return false; } };
+function openOne(f) {
+  const have = f.fid && docs.find(d => d.fid && d.dir === f.dir && d.name === f.name);
+  if (have) { if (have.fid !== f.fid) call("close", { fid: f.fid }); return have; }
+  const last = addDoc(f);
+  if (f.lang) setLang(last, byId(f.lang));
+  if (f.draft != null) {
+    let draft = f.draft;
+    if (last.nb) { // the copy is a file too
+      const nb = readNotebook(draft);
+      if (nb) { remember(nb, last.nb); last.nb = nb; draft = nb.text; }
+      else if (isJSON(draft)) setLang(last, byId("source")); // else it is text with a half open block
+    }
+    last.state = last.state.update({ changes: { from: 0, to: last.state.doc.length, insert: draft } }).state;
+    sendDraft(last);
+    notice("The window restarted. Open files and unsaved changes are back");
+  }
+  if (f.new) notice(`New file. Saving creates ${f.dir}/${f.name}`);
+  if (f.mixed) notice(`${f.name}: line endings are mixed. Saving makes them all the same`);
+  return last;
+}
 function opened(list) {
   let last;
   for (const f of list || []) {
     if (f.top) { setTop(f.top, true); continue; }
     if (f.err) { ask("Could not open the file", f.err, ["OK"]); continue; }
-    const have = f.fid && docs.find(d => d.fid && d.dir === f.dir && d.name === f.name);
-    if (have) { if (have.fid !== f.fid) call("close", { fid: f.fid }); last = have; continue; }
-    last = addDoc(f);
-    if (f.lang) setLang(last, byId(f.lang));
-    if (f.draft != null) {
-      let draft = f.draft;
-      if (last.nb) { // the copy is a file too
-        const nb = readNotebook(draft);
-        if (nb) { remember(nb, last.nb); last.nb = nb; draft = nb.text; }
-        else if (isJSON(draft)) setLang(last, byId("source")); // else it is text with a half open block
-      }
-      last.state = last.state.update({ changes: { from: 0, to: last.state.doc.length, insert: draft } }).state;
-      sendDraft(last);
-      notice("The window restarted. Open files and unsaved changes are back");
-    }
-    if (f.new) notice(`New file. Saving creates ${f.dir}/${f.name}`);
-    if (f.mixed) notice(`${f.name}: line endings are mixed. Saving makes them all the same`);
+    try { last = openOne(f) || last; } catch (e) { ask("Could not open the file", `${f.name}: ${e.message}`, ["OK"]); } // the others still open
   }
   if (!last) return;
   openInPane(last);
@@ -570,8 +581,12 @@ async function save(d, as) {
 async function saveNow(d, as) {
   if (joins(d) && await ask(`A block in “${d.name}” has no end`, "Or it holds the start of another one. Saving now joins the cells in it to one, and their output is lost.", ["Cancel", "Save Anyway"]) !== 1) return false;
   const doc = text(d), body = content(d, true);
+  // Another kind of name writes another kind of file: Markdown as a notebook, or the other way.
+  const forms = {}, made = !d.nb && ["markdown", "text"].includes(d.lang.id) && !isJSON(body) ? newNotebook() : null;
+  if (made) forms.ipynb = writeNotebook(made, body, true);
+  if (d.nb) for (const e of [...byId("markdown").ext, ...byId("text").ext]) forms[e] = doc.toString();
   let r;
-  if (as || !d.fid) r = await call("saveDialog", { fid: d.fid, name: /\.[^.]+$/.test(d.name) || d.fid ? d.name : `${d.name}.${d.lang.ext?.[0] || "txt"}`, text: body });
+  if (as || !d.fid) r = await call("saveDialog", { fid: d.fid, name: /\.[^.]+$/.test(d.name) || d.fid ? d.name : `${d.name}.${d.lang.ext?.[0] || "txt"}`, text: body, forms });
   else {
     r = await call("save", { fid: d.fid, text: body });
     if (r.conflict) {
@@ -589,11 +604,8 @@ async function saveNow(d, as) {
     const renamed = r.name !== d.name;
     Object.assign(d, { fid: r.fid, name: r.name, dir: r.dir, via: null });
     const lang = forName(r.name);
-    if (renamed && d.lang.id !== "source" && lang.id === "notebook" !== !!d.nb && ["markdown", "text", "notebook"].includes(lang.id) && !(lang.id === "notebook" && readNotebook(body))) {
-      // Markdown saved as a notebook, or the other way: the text stays, and the file gets the new form.
-      d.nb = lang.id === "notebook" ? newNotebook() : null;
-      const w = await call("save", { fid: d.fid, text: content(d, true) });
-      if (w.err || w.conflict) { d.saved = Text.of(["\0"]); notice(`Not saved. ${w.err || "The file was changed somewhere else"}`); }
+    if (lang.id === "notebook" ? made : d.nb && Object.hasOwn(forms, r.name.split(".").pop().toLowerCase())) {
+      d.nb = lang.id === "notebook" ? made : null; // the text stays
       setLangOnly(d, lang);
     } else if (renamed && lang !== d.lang) setLang(d, lang);
   }

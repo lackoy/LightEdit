@@ -96,6 +96,8 @@ type params struct {
 	Key   int    `json:"key"`
 	Name  string `json:"name"`
 	Clean bool   `json:"clean"`
+	// Forms holds what to write instead of Text for a name with this ending.
+	Forms map[string]string `json:"forms"`
 }
 
 var bom = []byte("\xef\xbb\xbf")
@@ -328,7 +330,11 @@ func (c *core) saveAs(path string, p params) result {
 	if old := c.files[p.Fid]; old != nil {
 		f.eol, f.bom = old.eol, old.bom
 	}
-	if err := f.write(p.Text); err != nil {
+	text := p.Text
+	if t, ok := p.Forms[strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))]; ok {
+		text = t
+	}
+	if err := f.write(text); err != nil {
 		return result{Err: explain(path, err)}
 	}
 	id := p.Fid

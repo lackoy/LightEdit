@@ -55,7 +55,8 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
   self.used = NSProcessInfo.processInfo.systemUptime;
   // Without ⌘ or ⌃ macOS gives a key to the text and not to the menu, so ⇧⌥F would type a letter.
   NSEventModifierFlags all = NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagCommand | NSEventModifierFlagControl;
-  BOOL f = e.keyCode == 3 || [e.charactersIgnoringModifiers.lowercaseString isEqual:@"f"]; // by place for a Korean keyboard
+  NSString *c = e.charactersIgnoringModifiers.lowercaseString;
+  BOOL f = [c isEqual:@"f"] || (e.keyCode == 3 && !(c.length && [c characterAtIndex:0] < 128)); // by place for a Korean keyboard
   if (f && (e.modifierFlags & all) == (NSEventModifierFlagShift | NSEventModifierFlagOption)) {
     if (!e.isARepeat) [self evaluateJavaScript:@"LE.run('format')" completionHandler:nil];
     return;

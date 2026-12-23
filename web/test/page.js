@@ -168,11 +168,15 @@
     is("also with a half open block", [text(), tab(), $("#lang").value], ["~~~\n\n```python\na\n```\n", "h.ipynb*", "notebook"]);
     LE.run("preview");
     const real = window.fetch, sent = []; let name = "s.ipynb";
-    window.fetch = (u, o) => { const m = String(u).split("/").pop(), answer = r => Promise.resolve(new Response(JSON.stringify(r))); if (m === "saveDialog") { sent.push(o.body); return answer({ fid: 9996, name, dir: "/x" }); } if (m === "save") { sent.push(JSON.parse(o.body).text); return answer({}); } return real(u, o); };
+    window.fetch = (u, o) => { const m = String(u).split("/").pop(), answer = r => Promise.resolve(new Response(JSON.stringify(r))); if (m === "saveDialog") { const p = JSON.parse(o.body), e = name.split(".").pop(); sent.push(p.forms[e] ?? p.text); return answer({ fid: 9996, name, dir: "/x" }); } if (m === "save") { sent.push("second"); return answer({}); } return real(u, o); };
     await fresh("# T\n\n```\nx\n```\n"); LE.run("saveAs"); await until(() => tab() === "s.ipynb");
-    is("Markdown saved as a notebook", [tab(), text(), JSON.parse(sent.at(-1)).cells.map(c => c.cell_type), $("#lang").value], ["s.ipynb", "# T\n\n```\nx\n```\n", ["markdown", "code"], "notebook"]);
+    is("Markdown saved as a notebook", [tab(), text(), JSON.parse(sent[0]).cells.map(c => c.cell_type), $("#lang").value, sent.length], ["s.ipynb", "# T\n\n```\nx\n```\n", ["markdown", "code"], "notebook", 1]);
     name = "s.md"; LE.run("saveAs"); await until(() => tab() === "s.md");
-    is("a notebook saved as Markdown", [tab(), sent.at(-1), $("#lang").value], ["s.md", "# T\n\n```\nx\n```\n", "markdown"]);
+    is("a notebook saved as Markdown", [tab(), sent.at(-1), $("#lang").value, sent.length], ["s.md", "# T\n\n```\nx\n```\n", "markdown", 2]);
+    LE.opened([{ fid: 9994, name: "v3.json", dir: "/x", text: '{"nbformat":3,"worksheets":[]}' }]); await until(() => tab() === "v3.json"); name = "v3.ipynb"; LE.run("saveAs"); await until(() => tab() === "v3.ipynb");
+    is("other files are not wrapped in a notebook", [sent.at(-1), $("#lang").value], ['{"nbformat":3,"worksheets":[]}', "source"]);
+    const pickLang = v => { $("#lang").value = v; $("#lang").dispatchEvent(new Event("change")); };
+    await fresh("# keep\n"); pickLang("notebook"); await wait(50); pickLang("markdown"); await wait(50); is("a new text can be a notebook for a while", text(), "# keep\n");
     window.fetch = real; }
 
   // Side bar

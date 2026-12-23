@@ -160,13 +160,14 @@ async function folderOf(f, more = []) { // follows names from the opened folder,
   for (const part of [...f.dir.slice(f.root.path.length).split("/").filter(Boolean), ...more]) h = await h.getDirectoryHandle(part);
   return h;
 }
-async function saveDialog({ fid, name, text }) {
+const formOf = (name, text, forms = {}) => { const e = name.split(".").pop().toLowerCase(); return Object.hasOwn(forms, e) ? forms[e] : text; };
+async function saveDialog({ fid, name, text, forms }) {
   const old = files.get(fid), keep = { eol: old?.eol || "\n", bom: !!old?.bom };
   if (!canPick) {
     const to = (await dialog("Save as a download", "Your browser puts it in the downloads folder.", ["Download", "Cancel"], name)).trim?.();
     if (!to) return { cancel: true };
     const id = fid || ++last, f = { ...keep, name: to, dir: old?.dir || `/Opened file ${++loose}`, handle: null };
-    download(to, bytesOf(f, text));
+    download(to, bytesOf(f, formOf(to, text, forms)));
     files.set(id, f);
     return { fid: id, name: to, dir: f.dir, download: true };
   }
@@ -174,7 +175,7 @@ async function saveDialog({ fid, name, text }) {
     const handle = await showSaveFilePicker({ suggestedName: name });
     for (const [id, f] of files) if (id !== fid && f.handle && await f.handle.isSameEntry(handle)) return { err: `${handle.name}: this file is open in another tab. Use another name or close that tab first.` };
     const f = { ...keep, handle, name: handle.name, ...await place(handle) };
-    await write(f, text);
+    await write(f, formOf(f.name, text, forms));
     const id = fid || ++last;
     files.set(id, f);
     return { fid: id, name: f.name, dir: f.dir };

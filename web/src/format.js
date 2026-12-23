@@ -56,6 +56,13 @@ function arrange(lang, src, state) {
   if (lang.id === "jsonc") out = out.replace(/^\(\s*/, "").replace(/\s*\)$/, src.endsWith("\n") ? "\n" : "");
   return out;
 }
+// ";" at the end of a cell hides what it shows, so it stays.
+function quiet(src, made) {
+  const m = /;[ \t]*(#[^'"\n]*)?$/.exec(src.trimEnd());
+  if (!m) return made;
+  const end = made.trimEnd(), note = m[1]?.trimEnd() || "", code = end.endsWith(note) ? end.slice(0, end.length - note.length).trimEnd() : "";
+  return !code || code.endsWith(";") ? made : code + ";" + end.slice(code.length) + made.slice(end.length);
+}
 // The Python cells of a notebook. One with an error or a command of Jupyter in it stays as it is.
 async function formatCells(src, kernel) {
   if (kernel !== "python") throw new Error("Only Python cells can be formatted");
@@ -71,7 +78,7 @@ async function formatCells(src, kernel) {
       if (c.source.length > MAX || plainPython(c.source) !== c.source) throw new Error(BROKEN);
       made = arrange(python, c.source, EditorState.create({ doc: c.source }));
     } catch { left++; continue; }
-    out += src.slice(at, c.from) + made; at = c.to; done++;
+    out += src.slice(at, c.from) + quiet(c.source, made); at = c.to; done++;
   }
   if (left && !done) throw new Error(BROKEN);
   return out + src.slice(at);

@@ -17,7 +17,7 @@ const kindOf = (info, lang) => {
 const closes = (line, fence) => { const m = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line); return !!m && m[1][0] === fence[0] && m[1].length >= fence.length; };
 const lf = s => s.replace(/\r\n?/g, "\n");
 // Empty lines around a text cell mean nothing, so they do not count as a change.
-const bare = (type, s) => type === "markdown" ? lf(s).replace(/^(?:[ \t]*\n)+/, "").replace(/\s+$/, "") : lf(s);
+const bare = (type, s) => type === "markdown" ? lf(s).replace(/^(?:[ \t]*\n)+/, "").trimEnd() : lf(s);
 const keyOf = (type, source) => type + "\n" + bare(type, source);
 
 // ---------- text to cells ----------
@@ -69,7 +69,7 @@ function textOf(cells, lang) {
   const out = [];
   cells.forEach(({ type, source }, i) => {
     if (type !== "markdown") {
-      const s = lf(source), most = Math.max(2, ...(s.match(/^[ \t]*`{3,}/gm) || []).map(m => m.trim().length));
+      const s = lf(source), most = (s.match(/^[ \t]*`{3,}/gm) || []).reduce((n, m) => Math.max(n, m.trim().length), 2);
       const fence = "`".repeat(most + 1);
       out.push(fence + (type === "raw" ? "raw" : lang) + "\n" + (s ? s + "\n" : "") + fence);
       return;
@@ -122,7 +122,9 @@ function elements(s, i) {
   }
   return out;
 }
-const leadOf = (s, i) => { const lead = s.slice(s.lastIndexOf("\n", i - 1) + 1, i); return s.lastIndexOf("\n", i - 1) >= 0 && !lead.trim() ? lead : null; };
+// It is repeated for every new line and cell, so a long one could make a huge file of a small one.
+const MAX_LEAD = 40;
+const leadOf = (s, i) => { const lead = s.slice(s.lastIndexOf("\n", i - 1) + 1, i); return s.lastIndexOf("\n", i - 1) >= 0 && lead.length <= MAX_LEAD && !lead.trim() ? lead : null; };
 
 const TYPES = ["markdown", "code", "raw"];
 const EMPTY = `{
@@ -146,6 +148,9 @@ export const newNotebook = () => readNotebook(EMPTY);
 // Gives a notebook with its text, or null when the file has to be edited as JSON: it is
 // broken, older than version 4, or something in it would not come back the same.
 export function readNotebook(src) {
+  try { return read(src); } catch { return null; }
+}
+function read(src) {
   let data;
   try { data = JSON.parse(src); } catch { return null; }
   if (!Array.isArray(data?.cells) || data.nbformat < 4) return null;
@@ -155,8 +160,10 @@ export function readNotebook(src) {
     if (typeof source !== "string" || !TYPES.includes(c.cell_type)) return null;
     all.push({ type: c.cell_type, source, id: c.id, key: keyOf(c.cell_type, source) });
   }
-  const named = String(data.metadata?.language_info?.name || data.metadata?.kernelspec?.language || "python").toLowerCase();
-  const lang = !/^[\w+#-]+$/.test(named) || named === "raw" || /^i?python\d?$/.test(named) ? "python" : named;
+  // The kernel decides what runs. A name that is no programming language would make the cells look like quoted text.
+  const { kernelspec: kernel, language_info: info } = data.metadata || {};
+  const named = String(kernel?.language || /^python/i.test(kernel?.name) && "python" || info?.name || "python").toLowerCase();
+  const lang = !/^[\w+#-]+$/.test(named) || /^(raw|te?xt|plain.*|markdown|md|html|json|i?python\d?)$/.test(named) ? "python" : named;
   const list = member(src, skip(src, 0), "cells"), spots = elements(src, list.from);
   all.forEach((c, i) => { c.raw = src.slice(spots[i].from, spots[i].to); c.first = c; });
   const lines = src.trim().includes("\n"), lead = spots.length ? leadOf(src, spots[0].from) : lines ? "  " : null;
@@ -166,7 +173,7 @@ export function readNotebook(src) {
     head: src.slice(0, spots.length ? spots[0].from : list.from + 1) + (spots.length || lead == null ? "" : "\n" + lead),
     tail: (spots.length || lead == null ? "" : "\n" + lead.slice(lead.length / 2)) + src.slice(spots.length ? spots.at(-1).to : list.to - 1),
   };
-  nb.gap = spots.length > 1 ? src.slice(spots[0].to, spots[1].from) : lead == null ? ", " : ",\n" + lead;
+  nb.gap = spots.length > 1 && spots[1].from - spots[0].to <= MAX_LEAD + 10 ? src.slice(spots[0].to, spots[1].from) : lead == null ? ", " : ",\n" + lead;
   nb.text = textOf(all, lang);
   const again = cellsOf(nb.text, lang);
   nb.doubts = again.doubts.length;
@@ -198,38 +205,85 @@ const alike = (a, b) => { // 0 to 1
   return most ? (i + j) / most : 1;
 };
 // Finds for every new cell the old one that it comes from.
+const NEAR = 60, FEW = 2000;
 function pair(nb, now) {
-  const old = nb.cells, from = new Array(now.length), used = new Set(), firsts = new Set();
-  const take = (i, c) => { from[i] = c; used.add(c); firsts.add(c.first); };
+  const old = nb.cells, from = new Array(now.length), used = new Set(), firsts = new Set(), ids = new Set();
+  const free = c => !used.has(c) && !firsts.has(c.first);
+  const take = (i, c) => { from[i] = c; used.add(c); firsts.add(c.first); if (c.id != null) ids.add(c.id); };
   let a = 0, z = 0;
   while (a < now.length && a < old.length && now[a].key === old[a].key) { take(a, old[a]); a++; }
   while (z < now.length - a && z < old.length - a && now[now.length - 1 - z].key === old[old.length - 1 - z].key) { take(now.length - 1 - z, old[old.length - 1 - z]); z++; }
+  const end = now.length - z, stop = old.length - z;
   // The same source somewhere else: moved, or removed before and now back.
-  const known = new Map();
-  for (const c of [...old.slice(a, old.length - z), ...nb.gone]) { const l = known.get(c.key); if (l) l.push(c); else known.set(c.key, [c]); }
-  for (let i = a; i < now.length - z; i++) {
-    const l = known.get(now[i].key), c = l?.find(c => !used.has(c) && !firsts.has(c.first));
-    if (c) take(i, c);
-  }
-  // The rest was changed. Between two known cells the order tells which is which, or the likeness when the numbers differ.
-  const place = new Map(old.map((c, i) => [c, i]));
-  for (let i = a, left = a; i < now.length - z;) {
-    if (from[i]) { left = Math.max(left, (place.get(from[i]) ?? -1) + 1); i++; continue; }
-    let end = i;
-    while (end < now.length - z && !from[end]) end++;
-    const stop = from[end] && place.has(from[end]) ? place.get(from[end]) : old.length - z;
-    for (const type of TYPES) {
-      const fresh = [], rest = old.slice(left, Math.max(left, stop)).filter(c => c.type === type && !used.has(c) && !firsts.has(c.first));
-      for (let k = i; k < end; k++) if (now[k].type === type) fresh.push(k);
-      if (fresh.length === rest.length) fresh.forEach((k, j) => take(k, rest[j]));
-      else if (fresh.length < 100 && rest.length < 100) {
-        const all = fresh.flatMap(k => rest.map(c => ({ k, c, like: alike(now[k].source, c.source) }))).filter(x => x.like > 0.3).sort((x, y) => y.like - x.like);
-        for (const { k, c } of all) if (!from[k] && !used.has(c)) take(k, c);
-      }
+  for (const list of [old.slice(a, stop), nb.gone]) {
+    const known = new Map();
+    for (const c of list) { const l = known.get(c.key); if (l) l.push(c); else known.set(c.key, [c]); }
+    for (const l of known.values()) l.reverse();
+    for (let i = a; i < end; i++) {
+      const l = !from[i] && known.get(now[i].key);
+      while (l?.length) { const c = l.pop(); if (free(c) && !(list === nb.gone && c.id != null && ids.has(c.id))) { take(i, c); break; } }
     }
-    i = end;
+  }
+  // The rest was changed. It is looked for between two known cells: first by likeness, then, when
+  // as many are left on both sides, by order. Output on the wrong cell is worse than no output.
+  const place = new Map(old.map((c, i) => [c, i]));
+  const gaps = f => {
+    for (let i = a, left = a; i < end;) {
+      if (from[i]) { left = Math.max(left, (place.get(from[i]) ?? -1) + 1); i++; continue; }
+      let to = i;
+      while (to < end && !from[to]) to++;
+      const right = from[to] && place.has(from[to]) ? place.get(from[to]) : stop;
+      for (const type of TYPES) {
+        const fresh = [], rest = [];
+        for (let k = i; k < to; k++) if (now[k].type === type) fresh.push(k);
+        if (fresh.length) for (let k = left; k < right; k++) if (old[k].type === type && free(old[k])) rest.push(old[k]);
+        if (rest.length) f(fresh, rest);
+      }
+      i = to;
+    }
+  };
+  const like = (fresh, rest, least, near) => {
+    const all = [];
+    fresh.forEach((k, x) => rest.forEach((c, y) => {
+      if (Math.abs(x - y) > near && Math.abs(fresh.length - x - rest.length + y) > near) return;
+      const n = alike(now[k].source, c.source);
+      if (n > least) all.push({ k, c, n, off: Math.abs(x - y) });
+    }));
+    for (const { k, c } of all.sort((p, q) => q.n - p.n || p.off - q.off)) if (!from[k] && free(c)) take(k, c);
+  };
+  gaps((fresh, rest) => { if (fresh.length <= FEW && rest.length <= FEW && !(fresh.length === 1 && rest.length === 1)) like(fresh, rest, 0.3, NEAR); });
+  gaps((fresh, rest) => { if (fresh.length === rest.length || fresh.length > FEW || rest.length > FEW) fresh.forEach((k, i) => { if (rest[i]) take(k, rest[i]); }); });
+  // Moved and changed at once.
+  for (const type of TYPES) {
+    const fresh = [], rest = old.slice(a, stop).filter(c => c.type === type && free(c));
+    for (let k = a; k < end; k++) if (!from[k] && now[k].type === type) fresh.push(k);
+    if (fresh.length && rest.length && fresh.length * rest.length < 10000) like(fresh, rest, 0.6, Infinity);
   }
   return { from, used };
+}
+
+// Pictures pasted into a text cell belong to that cell. When its text moves into another cell they go along.
+const picturesOf = c => { // name: the JSON of it
+  if (!c.pictures) {
+    c.pictures = new Map();
+    const at = c.raw.includes("attachments") && member(c.raw, 0, "attachments");
+    if (at && c.raw[at.from] === "{") for (const name of Object.keys(JSON.parse(c.raw.slice(at.from, at.to)))) { const m = member(c.raw, at.from, name); c.pictures.set(name, c.raw.slice(m.from, m.to)); }
+  }
+  return c.pictures;
+};
+function withPictures(nb, cell) {
+  const names = new Set();
+  for (const [, n] of cell.source.matchAll(/attachment:([^\s)"'>]+)/g)) { names.add(n); try { names.add(decodeURIComponent(n)); } catch {} }
+  const have = picturesOf(cell), more = [];
+  for (const name of names) if (!have.has(name)) {
+    const c = [...nb.cells, ...nb.gone].find(c => c.type === "markdown" && picturesOf(c).has(name));
+    if (c) more.push(`${JSON.stringify(name)}: ${picturesOf(c).get(name)}`);
+  }
+  if (!more.length) return;
+  const { raw } = cell, at = member(raw, 0, "attachments"), old = at && raw[at.from] === "{";
+  const put = (i, s, next) => raw.slice(0, i) + s + (raw[skip(raw, i)] === "}" ? "" : ", ") + raw.slice(next);
+  cell.raw = old ? put(at.from + 1, more.join(", "), at.from + 1) : at ? raw.slice(0, at.from) + `{${more.join(", ")}}` + raw.slice(at.to) : put(1, `"attachments": {${more.join(", ")}}`, 1);
+  cell.pictures = null;
 }
 
 // Where a block starts that may have swallowed cells, or -1. Saving now would join them.
@@ -249,14 +303,19 @@ export function writeNotebook(nb, text, keep) {
     const cell = { type: c.type, source: c.source, key: c.key };
     if (was) Object.assign(cell, { id: was.id, raw: withSource(nb, was, c.source), first: was.first });
     else Object.assign(cell, newCell(nb, c.type, c.source), { first: cell });
+    if (c.type === "markdown" && c.source.includes("attachment:")) withPictures(nb, cell);
     return cell;
   });
   const src = nb.head + cells.map(c => c.raw).join(nb.gap) + nb.tail;
   if (keep) {
+    if (src.length > 20e6 && src.length > nb.src.length * 2) throw new Error("The notebook would become too large");
     const back = JSON.parse(src).cells; // never write a file that cannot be read again
     if (back.length !== cells.length || back.some((c, i) => keyOf(c.cell_type, [].concat(c.source).join("")) !== cells[i].key)) throw new Error("The notebook could not be put together");
+    const stay = new Set(cells);
     // Undo brings removed cells back with their output. Of a changed cell only the first form is kept.
-    nb.gone = [...nb.gone.filter(c => !used.has(c)), ...nb.cells.filter((c, i) => !cells.includes(c) && (!used.has(c) || c.first === c))].slice(-500);
+    nb.gone = [...nb.gone.filter(c => !used.has(c)), ...nb.cells.filter(c => !stay.has(c) && (!used.has(c) || c.first === c))];
+    let room = 100e6; // letters
+    for (let i = nb.gone.length - 1; i >= 0; i--) if ((room -= nb.gone[i].raw.length) < 0) { nb.gone.splice(0, i + 1); break; }
     nb.cells = cells; nb.src = src; nb.doubts = cellsOf(text, nb.lang).doubts.length;
   }
   return src;
@@ -265,14 +324,29 @@ export function writeNotebook(nb, text, keep) {
 export function remember(nb, other) { nb.gone.push(...other.cells); }
 
 // Python with the commands of Jupyter (%time, !ls, name?) made harmless, at the same length. "" when it is another language.
+// They only count at the start of a statement: not in brackets or in a string over several lines.
+const COMMANDS = [/^(\s*)(?:%{1,2}[A-Za-z]|!|\?)/, /^(\s*)[^\s#'"?][^#'"?]*\?{1,2}\s*$/, /^(\s*[^\s#=(][^#=(]*=\s*)(?:%[A-Za-z]|!)/, /^(\s*(?:if|elif|else|for|while|with|try|except|finally)\b[^#'"]*:\s*)(?:%[A-Za-z]|!)/];
 export function plainPython(source) {
   if (/^\s*%%(?!time\b|timeit\b|capture\b|prun\b)/.test(source)) return "";
-  let on = false;
+  let on = false, deep = 0, quote = "", joined = false;
   return source.split("\n").map(line => {
-    const m = on ? ["", ""] : /^(\s*)(?:%{1,2}[A-Za-z]|!|\?)/.exec(line) || /^(\s*)[\w.]+\?{1,2}\s*$/.exec(line) || /^(\s*[\w., ]+=\s*)(?:%[A-Za-z]|!)/.exec(line);
-    if (!m) return line;
-    const first = !on;
-    on = line.endsWith("\\");
-    return first ? m[1] + "0" + " ".repeat(line.length - m[1].length - 1) : " ".repeat(line.length);
+    if (on) { on = line.endsWith("\\"); return " ".repeat(line.length); }
+    if (!deep && !quote && !joined && /[%!?]/.test(line)) for (const re of COMMANDS) {
+      const m = re.exec(line);
+      if (m) { on = line.endsWith("\\"); return m[1] + "0" + " ".repeat(line.length - m[1].length - 1); }
+    }
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote) {
+        if (c === "\\") i++;
+        else if (line.startsWith(quote, i)) { i += quote.length - 1; quote = ""; }
+      } else if (c === "#") break;
+      else if (c === '"' || c === "'") { quote = line.startsWith(c.repeat(3), i) ? c.repeat(3) : c; i += quote.length - 1; }
+      else if ("([{".includes(c)) deep++;
+      else if (")]}".includes(c)) deep = Math.max(0, deep - 1);
+    }
+    joined = line.endsWith("\\");
+    if (quote.length === 1 && !joined) quote = "";
+    return line;
   }).join("\n");
 }
