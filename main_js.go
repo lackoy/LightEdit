@@ -12,7 +12,7 @@ func main() {
 		var v any
 		switch a[0].String() {
 		case "render":
-			v = map[string]string{"html": render(a[1].Int(), a[2].String())}
+			v = map[string]string{"html": render(a[1].Int(), a[2].String(), a[3].String())}
 		case "lint":
 			v = lint(a[1].String(), a[2].String())
 		}

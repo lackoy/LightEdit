@@ -155,6 +155,14 @@ body .cm-editor :is(.cm-content, .cm-line) { caret-color: var(--ink) !important;
 .md math { font-family: "STIX Two Math", STIXTwoMath-Regular, math; font-size: 1.1em; }
 .md .math.display { display: block; margin: 0 0 1em; overflow-x: auto; overflow-y: hidden; }
 .md .math .bad { font: .88em var(--mono); color: var(--bad); white-space: pre-wrap; }
+.cell { margin: 0 0 1.4em; }
+.cell > :last-child { margin-bottom: 0; }
+.cell .ran { float: right; padding: 4px 10px; font: 12px var(--mono); color: var(--soft); }
+.cell pre.out { margin: 6px 0 0; padding: 4px 16px; background: none; border-left: 3px solid var(--line); border-radius: 0; font: .82em/1.5 var(--mono); }
+.pane:not(.lit) .cell pre.out { background: none; }
+.cell pre.failed { border-left-color: var(--bad); }
+.cell div.out { margin: 10px 0 0; }
+.cell div.out img { background: #fff; } /* charts are often drawn for white paper */
 .md .none { color: var(--soft); }
 @media (max-width: 720px) {
   .grip { min-width: 16px; }

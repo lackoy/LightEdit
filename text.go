@@ -36,11 +36,21 @@ var md = goldmark.New(
 	goldmark.WithParserOptions(mdparser.WithAutoHeadingID(), mdparser.WithASTTransformers(util.Prioritized(localImages{}, 100))),
 )
 
-var fidKey = mdparser.NewContextKey()
+var fidKey, filesKey = mdparser.NewContextKey(), mdparser.NewContextKey()
 
-func render(fid int, src string) string {
-	ctx := mdparser.NewContext(mdparser.WithIDs(&headingIDs{next: map[string]int{}}))
+// render makes the page of a Markdown file or a notebook.
+func render(fid int, src, lang string) string {
+	if lang == "notebook" {
+		return renderNotebook(fid, src)
+	}
+	return convert(fid, src, &headingIDs{next: map[string]int{}}, nil)
+}
+
+// convert turns Markdown into HTML. files holds pictures inside a notebook cell.
+func convert(fid int, src string, ids *headingIDs, files map[string]string) string {
+	ctx := mdparser.NewContext(mdparser.WithIDs(ids))
 	ctx.Set(fidKey, fid)
+	ctx.Set(filesKey, files)
 	var out bytes.Buffer
 	if err := md.Convert([]byte(src), &out, mdparser.WithContext(ctx)); err != nil {
 		return ""
@@ -53,6 +63,7 @@ type localImages struct{}
 
 func (localImages) Transform(doc *ast.Document, _ text.Reader, ctx mdparser.Context) {
 	fid, _ := ctx.Get(fidKey).(int)
+	files, _ := ctx.Get(filesKey).(map[string]string)
 	ast.Walk(doc, func(n ast.Node, enter bool) (ast.WalkStatus, error) {
 		img, ok := n.(*ast.Image)
 		if !ok || !enter {
@@ -64,6 +75,8 @@ func (localImages) Transform(doc *ast.Document, _ text.Reader, ctx mdparser.Cont
 		case err != nil:
 		case u.Scheme == "data":
 			return ast.WalkContinue, nil
+		case u.Scheme == "attachment":
+			dest = attached(u, files)
 		case u.Host != "" && (u.Scheme == "" || u.Scheme == "https"):
 			// Loading it would tell that server who reads the file, so the page asks first.
 			u.Scheme = "https"
@@ -115,7 +128,7 @@ func lint(lang, src string) []problem {
 	switch lang {
 	case "go":
 		return lintGo(src)
-	case "json":
+	case "json", "notebook":
 		return lintJSON(src)
 	}
 	return []problem{}

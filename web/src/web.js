@@ -260,9 +260,10 @@ async function drawn(svg) {
     return { blob: await new Promise(done => c.toBlob(done, "image/png")), width: Math.round(w) };
   } finally { URL.revokeObjectURL(url); }
 }
-async function render({ fid, text }) {
-  if (text.length > MAX_PREVIEW) return { html: '<p class="none">This file is too large for the preview.</p>' };
-  const { html } = await engine("render", fid, text), f = files.get(fid);
+async function render({ fid, text, lang }) {
+  if (text.length > MAX_PREVIEW && lang !== "notebook") // most of a large notebook is pictures
+    return { html: '<p class="none">This file is too large for the preview.</p>' };
+  const { html } = await engine("render", fid, text, lang), f = files.get(fid);
   if (!html.includes('src="/local/')) return { html };
   const page = new DOMParser().parseFromString(html, "text/html"); // loads and runs nothing
   await Promise.all([...page.querySelectorAll('img[src^="/local/"]')].map(async img => {

@@ -9,6 +9,7 @@ import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from
 import { LANGS, byId, forName, markdownCommands, tooLong } from "./langs.js";
 import { tableMove } from "./slash.js";
 import { indentColors } from "./indent.js";
+import { paintAll } from "./paint.js";
 import { iconFor, newFile, newFolder } from "./icons.js";
 
 const $ = id => document.getElementById(id);
@@ -150,7 +151,7 @@ function langExtensions(lang, d) {
     lang.words ? EditorState.languageData.of(() => [{ autocomplete: wordSource(lang) }]) : [],
     lang.id === "markdown" ? EditorState.languageData.of(() => [{ autocomplete: markdownCommands }]) : [],
     indentUnit.of(["go", "c", "cpp"].includes(lang.id) ? "\t" : ["python", "java", "rust", "php", "csharp", "kotlin", "swift"].includes(lang.id) ? "    " : "  "),
-    ["markdown", "text"].includes(lang.id) ? EditorView.lineWrapping : [],
+    ["markdown", "text", "notebook"].includes(lang.id) ? EditorView.lineWrapping : [],
   ];
 }
 
@@ -278,15 +279,16 @@ function schedulePreview(wait = 120) {
     const p = panes[1], d = panes[0].doc;
     if (!p?.preview) return;
     if (rendering) { again = true; return; } // one at a time, then only the newest text
-    if (d.lang.id !== "markdown") { p.md.replaceChildren(el("p", "none", "Select a Markdown file to see its preview here.")); return; }
+    if (!d.lang.page) { p.md.replaceChildren(el("p", "none", "Select a Markdown file or a notebook to see its preview here.")); return; }
     let html;
     rendering = true;
-    try { html = (await call("render", { fid: d.fid, text: text(d).toString() })).html; } catch (e) { notice("No preview: " + e.message); } finally { rendering = false; }
+    try { html = (await call("render", { fid: d.fid, text: text(d).toString(), lang: d.lang.id })).html; } catch (e) { notice("No preview: " + e.message); } finally { rendering = false; }
     if (again) { again = false; schedulePreview(0); }
     if (html == null) return;
     if (panes[1] !== p || panes[0].doc !== d) return;
     p.md.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
     renderMath(p.md);
+    if (d.lang.id === "notebook") paintAll(p.md);
     remoteImages(p.md, d.remote ||= new Set());
     syncScroll(panes[0]);
   }, wait);
@@ -400,6 +402,7 @@ function opened(list) {
   }
   if (!last) return;
   openInPane(last);
+  if (last.lang.id === "notebook" && panes.length === 1) setSecond("preview"); // the source alone is hard to read
   follow(last);
   const blank = docs.find(d => !d.fid && d !== last && !d.views.length && !text(d).length && !isDirty(d));
   if (blank) { docs.splice(docs.indexOf(blank), 1); untitled = 0; renderTabs(); }

@@ -10,6 +10,8 @@ Files are saved a second after you stop typing. When a file was changed or remov
 
 The side bar shows the folder of the open file. Open a folder with `⌘O`, by dropping it on the window, or with `ledit folder`. `⌘B` hides and shows the side bar. Right-click in it to make a file or folder, rename (`F2`), or move to the Trash (`⌘⌫`).
 
+Jupyter notebooks (`.ipynb`) are shown as a page too: Markdown, code in colour, and saved text and picture output. Nothing runs, and HTML output is left out. `lcat` shows the page, and the editor opens it next to the source.
+
 `⌘P` finds a file by a few letters of its name, first among the open files, then in the folder. When the side bar shows your home folder only because a file in it is open, the folders in it are not searched. `⌘L` picks the language the same way. `⌘1` to `⌘8` go to a tab and `⌘9` to the last one.
 
 Each step of indentation has its own colour. LightEdit finds out from the file whether a step is a tab or a number of spaces.

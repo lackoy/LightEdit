@@ -77,9 +77,10 @@
   const a = await put(dir, "a.md", "\ufeff# A\r\n\r\n![](pic.png) ![](../../out.png) ![](v.svg)\r\n"), b = await put(sub, "b.json", '{"a": }');
   await put(dir, "pic.png", new Uint8Array([1, 2, 3]));
   await put(dir, "v.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><script>1</script><rect width="40" height="20"/></svg>');
+  await put(dir, "n.ipynb", JSON.stringify({ cells: [{ cell_type: "code", source: "def f(): pass", outputs: [{ output_type: "display_data", data: { "image/png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" } }] }] }));
   await put(dir, "bin.dat", new Uint8Array([0, 255, 3]));
   picks.push(dir); $("#open").click(); await answer("Open Folder"); await until(() => node("a.md"));
-  is("the folder is shown", all(".node").map(n => n.title), ["sub", "a.md", "bin.dat", "pic.png", "v.svg"]);
+  is("the folder is shown", all(".node").map(n => n.title), ["sub", "a.md", "bin.dat", "n.ipynb", "pic.png", "v.svg"]);
   node("a.md").click(); await until(() => tab() === "a.md");
   LE.run("preview"); await until(() => $(".md img"));
   is("pictures of the folder, none from outside", all(".md img").map(i => (i.getAttribute("src") || "").split(":")[0]), ["blob", "", "blob"]);
@@ -97,6 +98,9 @@
   is("a change from elsewhere is not overwritten", [await get(a), tab()], ["other", "a.md*"]);
   press("s"); await answer("Overwrite"); await until(() => tab() === "a.md");
   is("unless the user says so", (await get(a)).includes("Y"));
+  node("n.ipynb").click(); await until(() => $(".cell .out img")); await until(() => $(".cell .out img").complete);
+  is("a notebook shows its page", [tab(), $(".cell .out img").naturalWidth > 0, all(".cell code span").length > 0], ["n.ipynb", true, true]);
+  LE.run("preview"); LE.run("close"); await until(() => tab() === "a.md");
   await dir.removeEntry("a.md"); await type("Z"); press("s"); await answer("Create Again"); await until(() => tab() === "a.md");
   is("a file that is gone is made again", (await get(await dir.getFileHandle("a.md"))).includes("Z"));
   const again = await dir.getFileHandle("a.md");

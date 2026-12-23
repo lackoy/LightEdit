@@ -501,7 +501,7 @@ func (c *core) call(method string, body []byte) any {
 		c.mu.Unlock()
 		return result{}
 	case "render":
-		return map[string]string{"html": render(p.Fid, p.Text)}
+		return map[string]string{"html": render(p.Fid, p.Text, p.Lang)}
 	case "lint":
 		return lint(p.Lang, p.Text)
 	}

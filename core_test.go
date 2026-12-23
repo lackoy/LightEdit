@@ -89,7 +89,7 @@ func TestLocalImagesStayInFolder(t *testing.T) {
 }
 
 func TestRenderIsSafe(t *testing.T) {
-	h := render(3, "# 한글 제목\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[a](javascript:alert(1)) ![i](img/한.png)\n\n- [x] 끝\n\n|a|\n|:-:|\n|b|")
+	h := render(3, "# 한글 제목\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[a](javascript:alert(1)) ![i](img/한.png)\n\n- [x] 끝\n\n|a|\n|:-:|\n|b|", "markdown")
 	for _, bad := range []string{"<script", "onerror", "javascript:"} {
 		if strings.Contains(h, bad) {
 			t.Fatalf("%s in %s", bad, h)
@@ -182,7 +182,7 @@ func TestSaveKeepsMetadata(t *testing.T) {
 }
 
 func TestImagesAskAndStay(t *testing.T) {
-	h := render(1, "![](https://x.test/p.png) ![](//y.test/q.png) ![](/local/2/x.png) ![](../2/x.png) ![](lightedit://app/local/2/x.png)")
+	h := render(1, "![](https://x.test/p.png) ![](//y.test/q.png) ![](/local/2/x.png) ![](../2/x.png) ![](lightedit://app/local/2/x.png)", "markdown")
 	if strings.Contains(h, ` src="http`) || strings.Contains(h, "local") || strings.Count(h, `data-src="https://`) != 2 {
 		t.Fatal(h)
 	}
@@ -190,7 +190,7 @@ func TestImagesAskAndStay(t *testing.T) {
 
 func TestManyEqualHeadings(t *testing.T) {
 	start := time.Now()
-	h := render(0, strings.Repeat("# a\n", 20000))
+	h := render(0, strings.Repeat("# a\n", 20000), "markdown")
 	if d := time.Since(start); d > 2*time.Second || !strings.Contains(h, `id="md-a-19999"`) {
 		t.Fatal(d)
 	}
@@ -207,7 +207,7 @@ func TestMath(t *testing.T) {
 		"$$\n</div><script>\n$$":            "<div class=\"math display\">&lt;/div&gt;&lt;script&gt;\n</div>",
 		"$$ $$ $$":                          `<p><span class="math display"> </span> $$</p>`,
 	} {
-		if got := strings.TrimSpace(render(0, src)); got != want {
+		if got := strings.TrimSpace(render(0, src, "markdown")); got != want {
 			t.Errorf("%q:\n got %s\nwant %s", src, got, want)
 		}
 	}
@@ -667,5 +667,47 @@ func TestViewerMay(t *testing.T) {
 	}
 	if !viewerMay("render") || !viewerMay("edit") {
 		t.Error("the viewer cannot do its work")
+	}
+}
+
+func TestNotebook(t *testing.T) {
+	const png = "iVBORw0KGgo="
+	src := `{"cells":[
+	{"cell_type":"markdown","source":["###1. Title\n","\n","$x$ <script>alert(1)</script> ![p](attachment:a%20b.png)\n","` + "```\\n##keep\\n```" + `"],"attachments":{"a b.png":{"image/png":"` + png + `"}}},
+	{"cell_type":"markdown","source":"### 1. Title"},
+	{"cell_type":"code","execution_count":3,"source":["if a < b:\n","  pass"],"outputs":[
+		{"output_type":"stream","text":["10%\r","100%\n","\u001b[31mred\u001b[0m <b>\n"]},
+		{"output_type":"display_data","data":{"image/png":["` + png + `\n"],"text/plain":["<Figure>"]}},
+		{"output_type":"display_data","data":{"image/png":"\" onerror=\"alert(1)","text/plain":"fallback"}},
+		{"output_type":"execute_result","data":{"text/html":"<img src=x onerror=alert(1)>","text/plain":["table"]}},
+		{"output_type":"display_data","data":{"application/x":{"a":1},"text/html":"<i>"}},
+		{"output_type":"error","ename":"E","evalue":"v","traceback":["\u001b[0;31mE\u001b[0m: v"]}]},
+	{"cell_type":"code","source":[],"outputs":[]}],
+	"metadata":{"language_info":{"name":"x\" onclick=\"y"}}}`
+	got := render(1, src, "notebook")
+	for _, want := range []string{
+		`<h3 id="md-1-title">1. Title</h3>`, `<h3 id="md-1-title-1">`, `<span class="math">x</span>`, `src="data:image/png;base64,` + png + `" alt="p"`, "##keep",
+		`<span class="ran">3</span><pre><code class="language-python">if a &lt; b:`, "<pre class=\"out\">100%\nred &lt;b&gt;</pre>",
+		`<img alt="Output of the code above" src="data:image/png;base64,` + png + `">`, `>fallback</pre>`, `>table</pre>`, "not shown here", `<pre class="out failed">E: v</pre>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %s in\n%s", want, got)
+		}
+	}
+	for _, bad := range []string{"<script", "onerror", "onclick", "10%\r", "<Figure"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("%s in\n%s", bad, got)
+		}
+	}
+	if n := strings.Count(got, "<section"); n != 3 {
+		t.Errorf("%d cells, want 3", n)
+	}
+	for _, s := range []string{"", "{", "[]", `{"a":1}`} {
+		if !strings.Contains(render(1, s, "notebook"), "cannot be shown") {
+			t.Errorf("no message for %q", s)
+		}
+	}
+	if len(lint("notebook", "{")) != 1 {
+		t.Error("an error in the JSON of a notebook is not found")
 	}
 }

@@ -112,6 +112,11 @@
   const began = performance.now(); LE.opened([{ fid: 9999, name: "long.md", dir: "/x", text: "# a" + " ".repeat(100000) + "b\n" }]); await wait(300);
   is("a very long line does not stop the window", [tab(), performance.now() - began < 3000], ["long.md", true]); LE.run("close"); await wait(100);
 
+  LE.opened([{ fid: 9998, name: "n.ipynb", dir: "/x", text: JSON.stringify({ cells: [{ cell_type: "markdown", source: "##Title" }, { cell_type: "code", source: "def f(): pass", outputs: [{ output_type: "stream", text: "done\n" }] }] }) }]);
+  for (let i = 0; i < 100 && !$(".cell pre"); i++) await wait(20);
+  is("a notebook opens with its page next to it", [tab(), $(".cell h2")?.textContent, all(".cell code span").length > 0, $(".cell .out")?.textContent], ["n.ipynb", "Title", true, "done"]);
+  LE.run("preview"); LE.run("close"); await wait(150);
+
   // Side bar
   const hidden = () => !tree.offsetWidth;
   await click("f003.md"); editor(); await type("a"); is("the side bar stays while typing", [hidden(), $("#panes").getBoundingClientRect().left], [false, tree.offsetWidth]);

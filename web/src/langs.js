@@ -48,10 +48,11 @@ function directives(ctx) {
 
 // check: "native" = Go standard library parser, "tree" = Lezer parser, none = highlighting only.
 // source: completes what only this language has.
+// page: has a finished page to show, made by Go.
 // words: "all" completes any word in the file, "member" only after a dot (the language package does the rest).
 export const LANGS = [
   { id: "text", name: "Plain Text", ext: "txt log" },
-  { id: "markdown", name: "Markdown", ext: "md markdown mdown", make: () => markdown({ base: markdownLanguage, codeLanguages: fences, extensions: mathSyntax }) },
+  { id: "markdown", name: "Markdown", ext: "md markdown mdown", page: true, make: () => markdown({ base: markdownLanguage, codeLanguages: fences, extensions: mathSyntax }) },
   { id: "go", name: "Go", ext: "go", make: go, check: "native", words: "all", kw: words("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var any append bool byte cap close copy delete error false float64 int int64 len make max min new nil panic print println recover rune string true uint8") },
   { id: "javascript", name: "JavaScript", ext: "js jsx mjs cjs", make: () => javascript({ jsx: true }), check: "tree", words: "member" },
   { id: "typescript", name: "TypeScript", ext: "ts mts cts", make: () => javascript({ typescript: true }), check: "tree", words: "member" },
@@ -61,6 +62,7 @@ export const LANGS = [
   { id: "vue", name: "Vue", ext: "vue", make: vueFile, check: "tree", words: "member", source: directives },
   { id: "css", name: "CSS", ext: "css", make: css, check: "tree" },
   { id: "json", name: "JSON", ext: "json", make: json, check: "native", words: "all", kw: words("true false null") },
+  { id: "notebook", name: "Jupyter Notebook", ext: "ipynb", page: true, make: json, check: "native" },
   { id: "jsonc", name: "JSON with Comments", ext: "jsonc json5", make: () => javascript(), words: "all" },
   { id: "yaml", name: "YAML", ext: "yml yaml", make: yaml, check: "tree", words: "all" },
   { id: "toml", name: "TOML", ext: "toml", make: () => StreamLanguage.define(toml), words: "all" },
@@ -79,7 +81,7 @@ export const LANGS = [
   { id: "lua", name: "Lua", ext: "lua", make: () => StreamLanguage.define(lua), words: "all" },
 ].map(l => ({ ...l, ext: words(l.ext) }));
 
-const fenced = LANGS.filter(l => l.make && l.id !== "markdown");
+const fenced = LANGS.filter(l => l.make && !l.page);
 export const markdownCommands = slashSource(fenced);
 const fences = fenced.map(l =>
   LanguageDescription.of({ name: l.name, alias: [l.id, ...l.ext], load: async () => { const s = l.make(); return s.language ? s : new LanguageSupport(s); } }));

@@ -4,12 +4,12 @@ import { EditorView, keymap, lineNumbers, highlightSpecialChars } from "@codemir
 import { syntaxHighlighting, foldGutter, forceParsing, syntaxTree } from "@codemirror/language";
 import { selectAll } from "@codemirror/commands";
 import { search, searchKeymap, openSearchPanel, highlightSelectionMatches } from "@codemirror/search";
-import { highlightTree } from "@lezer/highlight";
 import { StyleModule } from "style-mod";
-import { LANGS, byId, forName, tooLong } from "./langs.js";
+import { byId, forName, tooLong } from "./langs.js";
 import { outline } from "./outline.js";
 import { indentColors } from "./indent.js";
 import { iconFor } from "./icons.js";
+import { paintAll } from "./paint.js";
 import { el, call, count, style, theme, phrases, renderMath, remoteImages } from "./look.js";
 
 const files = []; // { fid, name, dir, text, lang, raw }
@@ -21,7 +21,7 @@ document.body.className = "view";
 const bar = el("header"), name = el("h1"), facts = el("span", "facts"), raw = el("button", "", "Source"), edit = el("button", "", "Edit");
 const side = el("nav"), main = el("main");
 bar.id = "bar"; side.id = "outline"; main.id = "sheet"; side.setAttribute("aria-label", "Outline");
-raw.title = "Show the Markdown Source (M)"; edit.title = "Open in the Editor (E)";
+raw.title = "Show the Source (M)"; edit.title = "Open in the Editor (E)";
 bar.append(name, facts, el("div", "grip"), raw, edit);
 const work = el("div"); work.id = "work"; work.append(side, main);
 document.body.replaceChildren(bar, work);
@@ -35,13 +35,13 @@ async function show(f) {
   const run = ++turn;
   file = f; chosen = here = null;
   code?.destroy(); code = null; page = null; marks = [];
-  const markdown = f.lang?.id === "markdown";
+  const paged = f.lang?.page;
   document.title = name.textContent = f.name; name.title = f.dir ? f.dir + "/" + f.name : f.name;
-  raw.hidden = !markdown; raw.setAttribute("aria-pressed", String(!!f.raw)); edit.hidden = !!f.err;
+  raw.hidden = !paged; raw.setAttribute("aria-pressed", String(!!f.raw)); edit.hidden = !!f.err;
   facts.textContent = f.err ? "" : [f.lang.name, count(f.text.replace(/\n$/, "").split("\n").length, "line"), bytes(new Blob([f.text]).size)].join(", ");
   try {
     if (f.err) problem(f.err);
-    else if (markdown && !f.raw) await showPage(f, run);
+    else if (paged && !f.raw) await showPage(f, run);
     else showCode(f, run);
   } catch (e) {
     if (run === turn) { code?.destroy(); code = null; marks = []; problem("Could not show the file: " + (e?.message || e)); }
@@ -85,12 +85,13 @@ function showCode(f, run) {
   fill();
 }
 async function showPage(f, run) {
-  const { html } = await call("render", { fid: f.fid, text: f.text });
+  const { html } = await call("render", { fid: f.fid, text: f.text, lang: f.lang.id });
   if (run !== turn) return;
   page = el("article", "md"); page.tabIndex = 0; page.setAttribute("aria-label", f.name);
   page.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
   renderMath(page);
-  page.querySelectorAll("pre > code[class*=language-]").forEach(b => { try { paint(b); } catch {} }); // without colours it is still readable
+  paintAll(page);
+  if (f.lang.id === "notebook") facts.textContent = [f.lang.name, count(page.querySelectorAll(".cell").length, "cell"), bytes(new Blob([f.text]).size)].join(", ");
   remoteImages(page, new Set());
   page.addEventListener("click", follow);
   page.addEventListener("auxclick", e => { if (e.target.closest("a")) e.preventDefault(); });
@@ -98,21 +99,6 @@ async function showPage(f, run) {
   page.focus();
   const heads = [...page.querySelectorAll("h1, h2, h3")], least = Math.min(...heads.map(h => +h.tagName[1]));
   marks = heads.filter(h => h.textContent.trim()).map(h => ({ name: h.textContent, deep: h.tagName[1] - least, top: () => h.offsetTop - page.offsetTop, go: () => { page.scrollTop = h.offsetTop - page.offsetTop - 12; } }));
-}
-// Colours a code block in a Markdown page.
-function paint(box) {
-  const want = (/language-(\S+)/.exec(box.className)?.[1] || "").toLowerCase(), src = box.textContent;
-  const lang = LANGS.find(l => l.id === want || l.ext.includes(want)), made = lang?.make?.();
-  if (!made || src.length > 200000 || tooLong(lang, src)) return;
-  const out = document.createDocumentFragment();
-  let at = 0;
-  highlightTree((made.language || made).parser.parse(src), style, (from, to, cls) => {
-    if (from > at) out.append(src.slice(at, from));
-    out.append(el("span", cls, src.slice(from, to)));
-    at = to;
-  });
-  out.append(src.slice(at));
-  box.replaceChildren(out);
 }
 function follow(e) {
   const a = e.target.closest("a");
@@ -170,7 +156,7 @@ function zoom(to) {
   try { localStorage.setItem("viewSize", size); } catch {}
   code?.requestMeasure();
 }
-const toggleRaw = async () => { if (file?.lang?.id === "markdown") { file.raw = !file.raw; await show(file); } };
+const toggleRaw = async () => { if (file?.lang?.page) { file.raw = !file.raw; await show(file); } };
 const step = by => { if (files.length > 1) show(files[(files.indexOf(file) + by + files.length) % files.length]); };
 const commands = {
   close: () => call("quit"), quit: () => call("quit"),
