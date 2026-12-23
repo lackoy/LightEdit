@@ -10,7 +10,9 @@ Files are saved a second after you stop typing. When a file was changed or remov
 
 The side bar shows the folder of the open file. Open a folder with `⌘O`, by dropping it on the window, or with `ledit folder`. `⌘B` hides and shows the side bar. Right-click in it to make a file or folder, rename (`F2`), or move to the Trash (`⌘⌫`).
 
-Jupyter notebooks (`.ipynb`) are shown as a page too: Markdown, code in colour, and saved text and picture output. Nothing runs, and HTML output is left out. `lcat` shows the page, and the editor opens it next to the source.
+Jupyter notebooks (`.ipynb`) are shown as a page too: Markdown, code in colour, and saved text and picture output. Nothing runs, and HTML output is left out. `lcat` shows the page.
+
+In the editor a notebook is written as Markdown, with the page next to it. A block between ` ``` ` marks is a code cell, and the text around it becomes text cells. The file stays a `.ipynb`: output, attached pictures and everything else the text does not show are kept, and a cell that you do not change stays as it was. `<!-- cell -->` on its own line divides two text cells. A code block that is only part of a text cell has `{text}` behind its first ` ``` `. "Notebook Source (JSON)" in the language list shows the file itself; notebooks that are damaged or older than version 4 always open that way.
 
 `⇧⌥F`, or Format at the bottom, puts code in order: one statement on a line, indented by its depth. It works for Go, JSON, JavaScript, TypeScript, CSS, HTML, Vue, XML, Python, Java, C, C++, Rust and PHP. Only white space changes, except in Go, where it is `gofmt`, and in Python, where a new line takes the place of `;`. A file with syntax errors stays as it is. In `lcat`, `F` shows the code in order without changing the file.
 

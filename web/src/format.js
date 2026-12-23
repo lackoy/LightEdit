@@ -5,50 +5,76 @@
 import html_beautify from "js-beautify/js/src/html/index.js";
 import { jsxLanguage, tsxLanguage, typescriptLanguage } from "@codemirror/lang-javascript";
 import { cssLanguage } from "@codemirror/lang-css";
+import { EditorState } from "@codemirror/state";
+import { byId } from "./langs.js";
 import { call } from "./look.js";
 import { stepOf } from "./indent.js";
+import { cellsOf, plainPython } from "./notebook.js";
 
 const MAX = 1e6; // characters
 const WEB = ["html", "vue"];
 const OWN = ["javascript", "typescript", "tsx", "jsonc", "css", "c", "cpp", "java", "rust", "php", "python", "xml"];
 const TWO = ["javascript", "typescript", "tsx", "jsonc", "css", "html", "vue", "xml"]; // spaces for a step, when the file does not say
-export const canFormat = lang => lang.id === "go" || lang.id === "json" || lang.id === "notebook" || WEB.includes(lang.id) || OWN.includes(lang.id);
+export const canFormat = lang => lang.id === "go" || lang.id === "json" || lang.id === "notebook" || lang.id === "source" || WEB.includes(lang.id) || OWN.includes(lang.id);
 
 // Gives the new text. Throws an Error with a message for the user when it cannot be done.
-export async function format(lang, state) {
+export async function format(lang, state, kernel = "python") {
   const src = state.doc.toString();
+  if (lang.id === "notebook") return formatCells(src, kernel);
   if (!canFormat(lang)) throw new Error(`${lang.name} cannot be formatted`);
   if (src.length > (WEB.includes(lang.id) || OWN.includes(lang.id) ? MAX : 1e7)) throw new Error("This file is too large to format");
   if (!src.trim()) return src;
-  const unsafe = "This file cannot be formatted safely, so nothing was changed";
-  const broken = new Error("Fix the syntax errors first, then format");
   let out;
   if (!WEB.includes(lang.id) && !OWN.includes(lang.id)) {
-    const r = await call("format", { lang: lang.id, text: src });
+    const r = await call("format", { lang: lang.go || lang.id, text: src });
     out = r.text;
-    if (!out) throw r.why ? new Error(r.why) : broken;
+    if (!out) throw new Error(r.why || BROKEN);
     if (lang.id === "go") return out; // gofmt also sorts imports and drops needless semicolons
-  } else {
-    const made = lang.make(), parser = lang.id === "jsonc" ? jsxLanguage.parser : (made.language || made).parser;
-    const text = lang.id === "jsonc" ? `(${src}\n)` : src, tree = parser.parse(text); // on its own, { starts a block
-    if (hasError(tree)) throw broken;
-    weigh(tree);
-    const two = TWO.includes(lang.id);
-    const step = src.includes("\n") && /^[ \t]+\S/m.test(src) ? two && /^ {2}\S/m.test(src) ? 2 : stepOf(state) : two ? 2 : 4;
-    const unit = /^\t/m.test(src) ? "\t" : " ".repeat(step);
-    const pass = (text, tree) => lang.id === "vue" ? parts(text, tree, unit) : lang.id === "html" ? page(text, tree, unit) : layout(lang.id, text, tree, unit);
-    out = pass(text, tree);
-    let now = parser.parse(out);
-    // The second time some things fit differently. Then that is the result, so that formatting again changes nothing.
-    for (let i = 0; i < 3 && out.length < 200000 && !hasError(now); i++) {
-      const more = pass(out, now);
-      if (more === out) break;
-      out = more; now = parser.parse(out);
-    }
-    if (!sameCode(lang.id, text, tree, out, now)) throw new Error(unsafe);
-    if (lang.id === "jsonc") out = out.replace(/^\(\s*/, "").replace(/\s*\)$/, src.endsWith("\n") ? "\n" : "");
-  }
+  } else out = arrange(lang, src, state);
   return out;
+}
+const BROKEN = "Fix the syntax errors first, then format";
+function arrange(lang, src, state) {
+  let out;
+  const made = lang.make(), parser = lang.id === "jsonc" ? jsxLanguage.parser : (made.language || made).parser;
+  const text = lang.id === "jsonc" ? `(${src}\n)` : src, tree = parser.parse(text); // on its own, { starts a block
+  if (hasError(tree)) throw new Error(BROKEN);
+  weigh(tree);
+  const two = TWO.includes(lang.id);
+  const step = src.includes("\n") && /^[ \t]+\S/m.test(src) ? two && /^ {2}\S/m.test(src) ? 2 : stepOf(state) : two ? 2 : 4;
+  const unit = /^\t/m.test(src) ? "\t" : " ".repeat(step);
+  const pass = (text, tree) => lang.id === "vue" ? parts(text, tree, unit) : lang.id === "html" ? page(text, tree, unit) : layout(lang.id, text, tree, unit);
+  out = pass(text, tree);
+  let now = parser.parse(out);
+  // The second time some things fit differently. Then that is the result, so that formatting again changes nothing.
+  for (let i = 0; i < 3 && out.length < 200000 && !hasError(now); i++) {
+    const more = pass(out, now);
+    if (more === out) break;
+    out = more; now = parser.parse(out);
+  }
+  if (!sameCode(lang.id, text, tree, out, now)) throw new Error("This file cannot be formatted safely, so nothing was changed");
+  if (lang.id === "jsonc") out = out.replace(/^\(\s*/, "").replace(/\s*\)$/, src.endsWith("\n") ? "\n" : "");
+  return out;
+}
+// The Python cells of a notebook. One with an error or a command of Jupyter in it stays as it is.
+async function formatCells(src, kernel) {
+  if (kernel !== "python") throw new Error("Only Python cells can be formatted");
+  if (src.length > 1e7) throw new Error("This file is too large to format");
+  const python = byId("python"), { cells, open } = cellsOf(src, kernel);
+  if (open >= 0) throw new Error("A code block has no closing ```");
+  let out = "", at = 0, left = 0, done = 0;
+  for (const c of cells) {
+    if (c.type !== "code" || !c.source.trim()) continue;
+    await new Promise(r => setTimeout(r));
+    let made;
+    try {
+      if (c.source.length > MAX || plainPython(c.source) !== c.source) throw new Error(BROKEN);
+      made = arrange(python, c.source, EditorState.create({ doc: c.source }));
+    } catch { left++; continue; }
+    out += src.slice(at, c.from) + made; at = c.to; done++;
+  }
+  if (left && !done) throw new Error(BROKEN);
+  return out + src.slice(at);
 }
 
 // How much work the tree is: most steps below walk up from each token, and every line is

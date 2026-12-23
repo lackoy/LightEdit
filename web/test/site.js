@@ -100,6 +100,8 @@
   is("unless the user says so", (await get(a)).includes("Y"));
   node("n.ipynb").click(); await until(() => $(".cell .out img")); await until(() => $(".cell .out img").complete);
   is("a notebook shows its page", [tab(), $(".cell .out img").naturalWidth > 0, all(".cell code span").length > 0], ["n.ipynb", true, true]);
+  await until(() => $(".pane.lit .cm-content")); $(".pane.lit .cm-content").focus(); await type("# Top\n\n"); await until(() => tab() === "n.ipynb*"); press("s"); await until(() => tab() === "n.ipynb");
+  { const c = JSON.parse(await get(await dir.getFileHandle("n.ipynb"))).cells; is("and stays a notebook when it is edited", [c.length, c[0].cell_type, c[1].source, c[1].outputs.length], [2, "markdown", "def f(): pass", 1]); }
   LE.run("preview"); LE.run("close"); await until(() => tab() === "a.md");
   await dir.removeEntry("a.md"); await type("Z"); press("s"); await answer("Create Again"); await until(() => tab() === "a.md");
   is("a file that is gone is made again", (await get(await dir.getFileHandle("a.md"))).includes("Z"));

@@ -150,14 +150,28 @@
   LE.opened([{ fid: 9998, name: "n.ipynb", dir: "/x", text: JSON.stringify({ cells: [{ cell_type: "markdown", source: "##Title" }, { cell_type: "code", source: "def f(): pass", outputs: [{ output_type: "stream", text: "done\n" }] }] }) }]);
   for (let i = 0; i < 100 && !$(".cell pre"); i++) await wait(20);
   is("a notebook opens with its page next to it", [tab(), $(".cell h2")?.textContent, all(".cell code span").length > 0, $(".cell .out")?.textContent], ["n.ipynb", "Title", true, "done"]);
+  is("and is edited as Markdown", text(), "##Title\n\n```python\ndef f(): pass\n```\n");
   const cells = all(".cell"); $(".pane.lit .cm-content").focus(); await wait(100);
-  const src = act().textContent; act().dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", keyCode: 65, metaKey: true, bubbles: true, cancelable: true })); await wait(60);
+  const src = text(); act().dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", keyCode: 65, metaKey: true, bubbles: true, cancelable: true })); await wait(60);
   { const c = new DataTransfer(); c.setData("text/plain", src.replace("pass", "stop")); act().dispatchEvent(new ClipboardEvent("paste", { clipboardData: c, bubbles: true, cancelable: true })); }
   for (let i = 0; i < 100 && !$(".cell pre code")?.textContent.includes("stop"); i++) await wait(20);
   is("only the changed cell is made again", [$(".cell pre code")?.textContent, all(".cell").length, all(".cell")[0] === cells[0], all(".cell")[1] === cells[1]], ["def f(): stop", 2, true, false]);
   LE.run("undo"); await wait(300); LE.run("preview"); LE.run("close"); await wait(150);
   await fresh("$$\\begin{matrix}" + "&".repeat(2000) + "\\\\".repeat(2000) + "\\end{matrix}$$\n\n$x$\n"); LE.run("preview"); for (let i = 0; i < 100 && !$(".md math"); i++) await wait(20);
   is("a giant formula stays text", [all(".md math").length, $(".md .math").title], [1, "This formula is too large to show"]); LE.run("preview");
+
+// A notebook after the window restarted, and Markdown saved as a notebook and back.
+  { const nb = (...cells) => JSON.stringify({ cells, metadata: {}, nbformat: 4, nbformat_minor: 4 }), code = source => ({ cell_type: "code", execution_count: 1, metadata: {}, source: [source], outputs: [{ output_type: "stream", text: ["kept"] }] });
+    LE.opened([{ fid: 9997, name: "r.ipynb", dir: "/x", text: nb(code("a")), draft: nb({ cell_type: "markdown", metadata: {}, source: ["typed"] }, code("ab")) }]); await until(() => all(".cell").length === 2);
+    is("the copy of a notebook comes back", [text(), $(".cell .out")?.textContent, tab()], ["typed\n\n```python\nab\n```\n", "kept", "r.ipynb*"]);
+    LE.run("preview");
+    const real = window.fetch, sent = []; let name = "s.ipynb";
+    window.fetch = (u, o) => { const m = String(u).split("/").pop(), answer = r => Promise.resolve(new Response(JSON.stringify(r))); if (m === "saveDialog") { sent.push(o.body); return answer({ fid: 9996, name, dir: "/x" }); } if (m === "save") { sent.push(JSON.parse(o.body).text); return answer({}); } return real(u, o); };
+    await fresh("# T\n\n```\nx\n```\n"); LE.run("saveAs"); await until(() => tab() === "s.ipynb");
+    is("Markdown saved as a notebook", [tab(), text(), JSON.parse(sent.at(-1)).cells.map(c => c.cell_type), $("#lang").value], ["s.ipynb", "# T\n\n```\nx\n```\n", ["markdown", "code"], "notebook"]);
+    name = "s.md"; LE.run("saveAs"); await until(() => tab() === "s.md");
+    is("a notebook saved as Markdown", [tab(), sent.at(-1), $("#lang").value], ["s.md", "# T\n\n```\nx\n```\n", "markdown"]);
+    window.fetch = real; }
 
   // Side bar
   const hidden = () => !tree.offsetWidth;

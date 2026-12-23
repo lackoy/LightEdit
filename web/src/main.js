@@ -7,17 +7,20 @@ import { autocompletion, acceptCompletion, selectedCompletion, closeBrackets, cl
 import { linter, lintGutter, nextDiagnostic, forEachDiagnostic } from "@codemirror/lint";
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
 import { LANGS, byId, forName, markdownCommands, tooLong } from "./langs.js";
-import { tableMove } from "./slash.js";
+import { tableMove, inside } from "./slash.js";
 import { canFormat, format, changes } from "./format.js";
 import { indentColors } from "./indent.js";
 import { paintAll } from "./paint.js";
+import { readNotebook, writeNotebook, newNotebook, remember, cellsOf, plainPython } from "./notebook.js";
+import { pythonLanguage } from "@codemirror/lang-python";
 import { iconFor, newFile, newFolder } from "./icons.js";
 
 const $ = id => document.getElementById(id);
 
 
 // ---------- documents ----------
-// doc: { fid (0 = not on disk), name, dir, lang, state, saved, views[] }
+// doc: { fid (0 = not on disk), name, dir, lang, state, saved, views[], nb }
+// nb: a notebook is edited as Markdown (notebook.js), and its text is not what is in the file.
 const docs = [];
 let untitled = 0, lastKey = 0;
 const panes = []; // { root, body, title, preview, doc, view }
@@ -27,10 +30,15 @@ const synced = Annotation.define();
 const isDirty = d => !text(d).eq(d.saved);
 const live = d => d.views[0]?.state || d.state;
 const text = d => live(d).doc;
+const content = (d, keep) => d.nb ? writeNotebook(d.nb, text(d).toString(), keep) : text(d).toString(); // of the file
 
 function addDoc({ fid = 0, name, dir = "", text = "" }) {
   const d = { key: ++lastKey, fid, dir, name: name || (++untitled === 1 ? "Untitled" : `Untitled ${untitled}`), views: [], langBox: new Compartment() };
   d.lang = name ? forName(name) : byId("markdown");
+  if (d.lang.id === "notebook") {
+    d.nb = text.trim() ? readNotebook(text) : newNotebook();
+    if (d.nb) text = d.nb.text; else d.lang = byId("source");
+  }
   d.first = text; // what langExtensions looks at while there is no state yet
   d.state = EditorState.create({ doc: text, extensions: extensions(d) });
   d.first = null;
@@ -72,6 +80,8 @@ function wordSource(lang) {
   };
 }
 
+const pythonWords = wordSource(byId("python"));
+
 // ---------- syntax check ----------
 const PAIR = { "{": "}", "(": ")", "[": "]" };
 const TOO_BIG = 10e6;
@@ -91,7 +101,9 @@ async function fullTree(view, state) {
 }
 async function treeErrors(view, state, lang) {
   const tree = await fullTree(view, state);
-  if (!tree) return null;
+  return tree && errorsIn(tree, state, lang);
+}
+function errorsIn(tree, state, lang) {
   const out = [];
   tree.iterate({ enter(n) {
     if (out.length >= 100) return false;
@@ -126,6 +138,26 @@ async function treeErrors(view, state, lang) {
   } });
   return out;
 }
+// The Python cells of a notebook, each on its own.
+let cellErrors = new Map();
+async function notebookErrors(view, state, d) {
+  const { cells, open } = cellsOf(state.doc.toString(), d.nb.lang), out = [], known = new Map();
+  if (open >= 0) { const l = state.doc.lineAt(open); out.push({ from: l.from, to: l.to, severity: "error", message: "This code block has no closing ```" }); }
+  for (const c of d.nb.lang === "python" ? cells : []) {
+    if (c.type !== "code" || !c.source.trim() || open >= 0 && c.from > open && c.from - open < 200) continue;
+    let list = cellErrors.get(c.source);
+    if (!list) {
+      await new Promise(r => setTimeout(r));
+      if (view.state.doc !== state.doc || !view.dom.isConnected) return null;
+      const doc = Text.of(plainPython(c.source).split("\n"));
+      list = c.source.length > 1e6 ? [] : errorsIn(pythonLanguage.parser.parse(doc.toString()), { doc, sliceDoc: (a, b) => doc.sliceString(a, b) }, byId("python"));
+    }
+    known.set(c.source, list);
+    for (const e of list) if (out.length < 100) out.push({ ...e, from: c.from + e.from, to: c.from + e.to });
+  }
+  cellErrors = known;
+  return out;
+}
 async function nativeErrors(state, lang) {
   const list = await call("lint", { lang, text: state.doc.toString() });
   return (list || []).map(e => {
@@ -137,22 +169,23 @@ async function nativeErrors(state, lang) {
 }
 const checker = (lang, d) => [lintGutter(), linter(async view => {
   const state = view.state, big = state.doc.length > TOO_BIG;
-  const list = big ? [] : lang.check === "native" ? await nativeErrors(state, lang.id) : await treeErrors(view, state, lang);
+  const list = big ? [] : lang.check === "native" ? await nativeErrors(state, lang.go || lang.id) : lang.check === "cells" ? await notebookErrors(view, state, d) : await treeErrors(view, state, lang);
   if (list && d.views.includes(view)) { d.checked = { doc: state.doc, big }; setTimeout(renderStatus); }
   return list || [];
 }, { delay: 350 })];
 
 function langExtensions(lang, d) {
   const whole = () => String(d.first ?? (d.views[0]?.state || d.state).doc);
-  const support = lang.make && !(lang.id === "markdown" && tooLong(lang, whole())) ? lang.make() : [];
+  const support = lang.make && !(lang.page && tooLong(lang, whole())) ? lang.make() : [];
   return [
     support,
     lang.check ? checker(lang, d) : [],
     lang.source ? EditorState.languageData.of(() => [{ autocomplete: lang.source }]) : [],
     lang.words ? EditorState.languageData.of(() => [{ autocomplete: wordSource(lang) }]) : [],
-    lang.id === "markdown" ? EditorState.languageData.of(() => [{ autocomplete: markdownCommands }]) : [],
-    indentUnit.of(["go", "c", "cpp"].includes(lang.id) ? "\t" : ["python", "java", "rust", "php", "csharp", "kotlin", "swift"].includes(lang.id) ? "    " : "  "),
-    ["markdown", "text", "notebook"].includes(lang.id) ? EditorView.lineWrapping : [],
+    lang.id === "markdown" || lang.id === "notebook" ? EditorState.languageData.of(() => [{ autocomplete: markdownCommands }]) : [],
+    lang.id === "notebook" ? EditorState.languageData.of(() => [{ autocomplete: ctx => inside(ctx.state, ctx.pos, /^FencedCode$/) ? pythonWords(ctx) : null }]) : [],
+    indentUnit.of(["go", "c", "cpp"].includes(lang.id) ? "\t" : ["python", "notebook", "java", "rust", "php", "csharp", "kotlin", "swift"].includes(lang.id) ? "    " : "  "),
+    ["markdown", "text", "notebook", "source"].includes(lang.id) ? EditorView.lineWrapping : [],
   ];
 }
 
@@ -283,11 +316,11 @@ function schedulePreview(wait = 120) {
     if (!d.lang.page) { p.md.replaceChildren(el("p", "none", "Select a Markdown file or a notebook to see its preview here.")); return; }
     let html;
     rendering = true;
-    try { html = (await call("render", { fid: d.fid, text: text(d).toString(), lang: d.lang.id })).html; } catch (e) { notice("No preview: " + e.message); } finally { rendering = false; }
+    try { html = (await call("render", { fid: d.fid, text: content(d), lang: d.lang.go || d.lang.id })).html; } catch (e) { notice("No preview: " + e.message); } finally { rendering = false; }
     if (again) { again = false; schedulePreview(0); }
     if (html == null) return;
     if (panes[1] !== p || panes[0].doc !== d) return;
-    if (d.lang.id === "notebook") showCells(p.md, html);
+    if (d.nb || d.lang.id === "source") showCells(p.md, html);
     else { p.md.innerHTML = html; renderMath(p.md); } // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
     remoteImages(p.md, d.remote ||= new Set());
     syncScroll(panes[0]);
@@ -384,7 +417,7 @@ function renderStatus() {
   const b = $("problems");
   b.classList.toggle("bad", n > 0);
   b.disabled = !n;
-  b.textContent = n ? `${count(n, "syntax error")}. Line ${s.doc.lineAt(first.from).number}: ${first.msg}` : d.lang.check ? (d.checked?.doc !== s.doc ? "Checking syntax" : d.checked.big ? "File too large to check" : "No syntax errors") : d.lang.id === "markdown" || d.lang.id === "text" ? "" : "No syntax check for this language";
+  b.textContent = n ? `${count(n, "syntax error")}. Line ${s.doc.lineAt(first.from).number}: ${first.msg}` : d.lang.check && !(d.nb && d.nb.lang !== "python") ? (d.checked?.doc !== s.doc ? "Checking syntax" : d.checked.big ? "File too large to check" : "No syntax errors") : d.lang.id === "markdown" || d.lang.id === "text" ? "" : "No syntax check for this language";
 }
 let noticeTimer;
 function notice(msg) {
@@ -398,7 +431,7 @@ async function formatCode() {
   if (formatting) return;
   formatting = true;
   try {
-    const out = await Promise.race([format(d.lang, state), new Promise((_, no) => setTimeout(no, 20000, new Error("Formatting takes too long, so nothing was changed")))]);
+    const out = await Promise.race([format(d.lang, state, d.nb?.lang), new Promise((_, no) => setTimeout(no, 20000, new Error("Formatting takes too long, so nothing was changed")))]);
     if (!d.views.includes(v) || !v.state.doc.eq(state.doc)) { notice("Not formatted, because the text changed meanwhile"); return; }
     const list = changes(state.doc.toString(), out);
     if (list.length) v.dispatch({ changes: list, annotations: isolateHistory.of("full"), userEvent: "format", scrollIntoView: true });
@@ -407,7 +440,30 @@ async function formatCode() {
   v.focus();
 }
 function squeezed(d) { for (const l of text(d).iterLines()) if (l.length > 300) return true; return false; }
+// Shows another text for the same file, for example a notebook as JSON. That is not a change to undo.
+function swap(d, s, clean) {
+  d.first = s;
+  const state = EditorState.create({ doc: s, extensions: extensions(d) });
+  d.first = null;
+  d.saved = clean ? state.doc : Text.of(["\0"]); // equal to nothing
+  if (d.views.length) d.views.forEach(v => v.setState(state)); else d.state = state;
+  render();
+}
 function setLang(d, lang) {
+  if (d.nb && lang.id !== "notebook") {
+    const s = content(d), clean = !isDirty(d);
+    d.nb = null; d.lang = lang;
+    swap(d, s, clean);
+  } else if (!d.nb && lang.id === "notebook") {
+    const s = text(d).toString(), clean = !isDirty(d);
+    d.nb = readNotebook(s);
+    if (d.nb) { d.lang = lang; swap(d, d.nb.text, clean); }
+    else if (!d.fid) d.nb = newNotebook(); // a new document: the text becomes cells
+    else { lang = byId("source"); notice(`${d.name} cannot be shown as cells, so this is the file itself`); }
+  }
+  setLangOnly(d, lang);
+}
+function setLangOnly(d, lang) {
   d.lang = lang; d.checked = null;
   const effects = d.langBox.reconfigure(langExtensions(lang, d));
   if (d.views.length) d.views.forEach(v => v.dispatch({ effects }));
@@ -428,7 +484,13 @@ function opened(list) {
     last = addDoc(f);
     if (f.lang) setLang(last, byId(f.lang));
     if (f.draft != null) {
-      last.state = last.state.update({ changes: { from: 0, to: last.state.doc.length, insert: f.draft } }).state;
+      let draft = f.draft;
+      if (last.nb) { // the copy is a file too
+        const nb = readNotebook(draft);
+        if (nb) { remember(nb, last.nb); last.nb = nb; draft = nb.text; }
+        else setLang(last, byId("source"));
+      }
+      last.state = last.state.update({ changes: { from: 0, to: last.state.doc.length, insert: draft } }).state;
       sendDraft(last);
       notice("The window restarted. Open files and unsaved changes are back");
     }
@@ -437,8 +499,8 @@ function opened(list) {
   }
   if (!last) return;
   openInPane(last);
-  if (last.lang.id === "notebook" && panes.length === 1) setSecond("preview"); // the source alone is hard to read
-  if (last.lang.id !== "notebook" && canFormat(last.lang) && squeezed(last)) notice(`${last.name} has very long lines. ${cmd === "⌘" ? "⇧⌥F" : "Shift+Alt+F"} puts it in order`);
+  if ((last.nb || last.lang.id === "source") && panes.length === 1) setSecond("preview"); // the output is only there
+  if (!last.nb && last.lang.id !== "source" && canFormat(last.lang) && squeezed(last)) notice(`${last.name} has very long lines. ${cmd === "⌘" ? "⇧⌥F" : "Shift+Alt+F"} puts it in order`);
   follow(last);
   const blank = docs.find(d => !d.fid && d !== last && !d.views.length && !text(d).length && !isDirty(d));
   if (blank) { docs.splice(docs.indexOf(blank), 1); untitled = 0; renderTabs(); }
@@ -453,7 +515,7 @@ function queueDraft(d) {
 function sendDraft(d) {
   clearTimeout(d.draftTimer);
   d.draftSince = 0;
-  if (docs.includes(d) && isDirty(d)) return call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: text(d).toString() }).then(r => {
+  if (docs.includes(d) && isDirty(d)) return call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: content(d) }).then(r => {
     if (r.full && !d.toldFull) notice(`${d.name} is too large to keep a copy in the browser. Save it to a file`);
     d.toldFull = r.full;
   });
@@ -471,7 +533,10 @@ async function autosave(d, now) {
   clearTimeout(d.saveTimer);
   if (!bridge.autosave || !d.fid || d.manual || !docs.includes(d) || !isDirty(d)) return;
   if (busy && !now) { queueSave(d); return; } // a question is open
-  const doc = text(d), running = call("save", { fid: d.fid, text: doc.toString(), auto: true }).catch(e => ({ err: e.message }));
+  const doc = text(d);
+  // Half a code block would join the cells behind it. The next key tries again.
+  if (d.nb && !now && cellsOf(doc.toString(), d.nb.lang).open >= 0) return;
+  const running = (async () => call("save", { fid: d.fid, text: content(d, true), auto: true }))().catch(e => ({ err: e.message }));
   d.saving = running; // closing the tab waits for it
   const r = await running;
   if (d.saving === running) d.saving = null;
@@ -499,16 +564,16 @@ async function save(d, as) {
   try { return await saveNow(d, as); } finally { if (isDirty(d)) queueSave(d); } // also after Cancel
 }
 async function saveNow(d, as) {
-  const doc = text(d), content = doc.toString();
+  const doc = text(d), body = content(d, true);
   let r;
-  if (as || !d.fid) r = await call("saveDialog", { fid: d.fid, name: /\.[^.]+$/.test(d.name) || d.fid ? d.name : `${d.name}.${d.lang.ext?.[0] || "txt"}`, text: content });
+  if (as || !d.fid) r = await call("saveDialog", { fid: d.fid, name: /\.[^.]+$/.test(d.name) || d.fid ? d.name : `${d.name}.${d.lang.ext?.[0] || "txt"}`, text: body });
   else {
-    r = await call("save", { fid: d.fid, text: content });
+    r = await call("save", { fid: d.fid, text: body });
     if (r.conflict) {
       const c = r.gone ? await ask(`“${d.name}” is gone`, "It was deleted or renamed somewhere else. Saving creates it again with this name.", ["Cancel", "Create Again"])
         : await ask(`“${d.name}” was changed somewhere else`, "Overwriting it loses those changes.", ["Cancel", "Overwrite"]);
       if (c !== 1) return false;
-      r = await call("save", { fid: d.fid, text: content, force: true });
+      r = await call("save", { fid: d.fid, text: body, force: true });
     }
   }
   if (r.cancel) return false;
@@ -518,7 +583,14 @@ async function saveNow(d, as) {
   if (r.fid) {
     const renamed = r.name !== d.name;
     Object.assign(d, { fid: r.fid, name: r.name, dir: r.dir, via: null });
-    if (renamed && forName(r.name) !== d.lang) setLang(d, forName(r.name));
+    const lang = forName(r.name);
+    if (renamed && d.lang.id !== "source" && lang.id === "notebook" !== !!d.nb && ["markdown", "text", "notebook"].includes(lang.id) && !(lang.id === "notebook" && readNotebook(body))) {
+      // Markdown saved as a notebook, or the other way: the text stays, and the file gets the new form.
+      d.nb = lang.id === "notebook" ? newNotebook() : null;
+      const w = await call("save", { fid: d.fid, text: content(d, true) });
+      if (w.err || w.conflict) { d.saved = Text.of(["\0"]); notice(`Not saved. ${w.err || "The file was changed somewhere else"}`); }
+      setLangOnly(d, lang);
+    } else if (renamed && lang !== d.lang) setLang(d, lang);
   }
   notice(r.download ? `Downloading ${d.name}. The opened file itself does not change` : `Saved ${d.name}`);
   follow(d);

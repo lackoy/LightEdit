@@ -7,13 +7,14 @@ import { search, searchKeymap, openSearchPanel, highlightSelectionMatches } from
 import { StyleModule } from "style-mod";
 import { byId, forName, tooLong } from "./langs.js";
 import { canFormat, format } from "./format.js";
+import { readNotebook } from "./notebook.js";
 import { outline } from "./outline.js";
 import { indentColors } from "./indent.js";
 import { iconFor } from "./icons.js";
 import { paintAll } from "./paint.js";
 import { el, call, count, style, theme, phrases, renderMath, remoteImages } from "./look.js";
 
-const files = []; // { fid, name, dir, text, lang, raw }
+const files = []; // { fid, name, dir, text, lang, raw, json (the file, when text is a notebook as Markdown) }
 let file = null, code = null, page = null, marks = []; // marks: { name, deep, top(), go(), row }
 let here = null, chosen = null; // the marked entry; the one clicked stays marked until the user scrolls
 const ROWS = 600; // more entries than this are not drawn
@@ -40,7 +41,7 @@ async function show(f) {
   document.title = name.textContent = f.name; name.title = f.dir ? f.dir + "/" + f.name : f.name;
   raw.hidden = !paged; raw.setAttribute("aria-pressed", String(!!f.raw)); edit.hidden = !!f.err;
   order.hidden = !!f.err || paged && !f.raw || !canFormat(f.lang); order.setAttribute("aria-pressed", String(f.was != null));
-  facts.textContent = f.err ? "" : [f.lang.name, count(f.text.replace(/\n$/, "").split("\n").length, "line"), bytes(new Blob([f.text]).size)].join(", ");
+  facts.textContent = f.err ? "" : [f.lang.name, count(f.text.replace(/\n$/, "").split("\n").length, "line"), bytes(new Blob([f.json ?? f.text]).size)].join(", ");
   try {
     if (f.err) problem(f.err);
     else if (paged && !f.raw) await showPage(f, run);
@@ -87,13 +88,13 @@ function showCode(f, run) {
   fill();
 }
 async function showPage(f, run) {
-  const { html } = await call("render", { fid: f.fid, text: f.text, lang: f.lang.id });
+  const { html } = await call("render", { fid: f.fid, text: f.json ?? f.text, lang: f.lang.go || f.lang.id });
   if (run !== turn) return;
   page = el("article", "md"); page.tabIndex = 0; page.setAttribute("aria-label", f.name);
   page.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
   renderMath(page);
   paintAll(page);
-  if (f.lang.id === "notebook") facts.textContent = [f.lang.name, count(page.querySelectorAll(".cell").length, "cell"), bytes(new Blob([f.text]).size)].join(", ");
+  if (f.lang.id === "notebook" || f.lang.go) facts.textContent = [f.lang.name, count(page.querySelectorAll(".cell").length, "cell"), bytes(new Blob([f.json ?? f.text]).size)].join(", ");
   remoteImages(page, new Set());
   page.addEventListener("click", follow);
   page.addEventListener("auxclick", e => { if (e.target.closest("a")) e.preventDefault(); });
@@ -165,7 +166,7 @@ async function toggleOrder() { // only on the screen; the file stays as it is
   if (f.was != null) { f.text = f.was; f.was = null; }
   else {
     let out;
-    try { out = await format(f.lang, EditorState.create({ doc: f.text })); } catch (e) { facts.textContent = e.message; return; }
+    try { out = await format(f.lang, EditorState.create({ doc: f.text }), f.kernel); } catch (e) { facts.textContent = e.message; return; }
     if (f !== file || f.was != null) return;
     f.was = f.text; f.text = out;
   }
@@ -189,6 +190,10 @@ function opened(list) {
     if (f.top) { const folder = { name: f.top.name, err: "This is a folder. Open it with ledit." }; files.push(folder); first ||= folder; continue; }
     const err = f.err || (f.new && "The file does not exist.");
     const one = err ? { name: f.name || "Unopened file", err } : { ...f, lang: f.lang ? byId(f.lang) : forName(f.name) };
+    if (one.lang?.id === "notebook") {
+      const nb = readNotebook(one.text);
+      if (nb) Object.assign(one, { json: one.text, text: nb.text, kernel: nb.lang }); else one.lang = byId("source");
+    }
     const same = err ? -1 : files.findIndex(x => !x.err && x.name === f.name && x.dir === f.dir); // given twice
     if (same < 0) files.push(one); else files[same] = one;
     if (!first || same >= 0 && !files.includes(first)) first = one;

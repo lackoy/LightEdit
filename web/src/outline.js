@@ -63,7 +63,7 @@ export function outline(state, lang, tree) { // [{ name, from, deep }]
     return out;
   }
   if (lang.id === "jsonc") { keysOf(state.doc.toString(), add); return out; }
-  if (lang.id === "markdown") {
+  if (lang.id === "markdown" || lang.id === "notebook") {
     tree.iterate({ enter: n => { const m = /^(?:ATX|Setext)Heading([1-3])$/.exec(n.name); if (m) add(headingAt(n.from), n.from, m[1] - 1); } });
     const least = out.reduce((a, m) => Math.min(a, m.deep), 9);
     out.forEach(m => { m.deep -= least; });

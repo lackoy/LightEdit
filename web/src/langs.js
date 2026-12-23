@@ -1,6 +1,6 @@
 import { StreamLanguage, LanguageDescription, LanguageSupport } from "@codemirror/language";
 import { javascript, jsxLanguage, tsxLanguage } from "@codemirror/lang-javascript";
-import { python } from "@codemirror/lang-python";
+import { python, pythonLanguage } from "@codemirror/lang-python";
 import { go } from "@codemirror/lang-go";
 import { rust } from "@codemirror/lang-rust";
 import { cpp } from "@codemirror/lang-cpp";
@@ -62,7 +62,9 @@ export const LANGS = [
   { id: "vue", name: "Vue", ext: "vue", make: vueFile, check: "tree", words: "member", source: directives },
   { id: "css", name: "CSS", ext: "css", make: css, check: "tree" },
   { id: "json", name: "JSON", ext: "json", make: json, check: "native", words: "all", kw: words("true false null") },
-  { id: "notebook", name: "Jupyter Notebook", ext: "ipynb", page: true, make: json, check: "native" },
+  // notebook.js turns the file into this text. "source" is the file itself; go: what the Go side calls it.
+  { id: "notebook", name: "Jupyter Notebook", ext: "ipynb", page: true, check: "cells", make: () => markdown({ base: markdownLanguage, codeLanguages: fences, defaultCodeLanguage: pythonLanguage, extensions: mathSyntax }) },
+  { id: "source", go: "notebook", name: "Notebook Source (JSON)", ext: "ipynb", page: true, make: json, check: "native" },
   { id: "jsonc", name: "JSON with Comments", ext: "jsonc json5", make: () => javascript(), words: "all" },
   { id: "yaml", name: "YAML", ext: "yml yaml", make: yaml, check: "tree", words: "all" },
   { id: "toml", name: "TOML", ext: "toml", make: () => StreamLanguage.define(toml), words: "all" },
@@ -88,7 +90,7 @@ const fences = fenced.map(l =>
 
 // The Markdown parser needs minutes for one line of 100,000 characters, and nothing can stop it within a line.
 export function tooLong(lang, text) {
-  if (lang.id !== "markdown") return false;
+  if (lang.id !== "markdown" && lang.id !== "notebook") return false;
   for (let at = 0; at < text.length;) { const end = text.indexOf("\n", at), to = end < 0 ? text.length : end; if (to - at > 10000) return true; at = to + 1; }
   return false;
 }

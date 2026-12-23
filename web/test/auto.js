@@ -23,5 +23,21 @@
   await soon(700); type("D"); await until(() => tab() === "a.md*"); await wait(1150); LE.run("undo"); await wait(50); LE.run("close"); await until(() => !tab().startsWith("a.md")); window.fetch = real;
   node("b.md").click(); await until(() => tab() === "b.md"); type("B2"); await wait(50); LE.run("close");
   await until(() => !tab().startsWith("b.md")); is("closing right after typing saves too", tab().startsWith("b.md"), false);
+  // Notebooks are written as Markdown and saved as notebooks.
+  const all = s => [...document.querySelectorAll(s)];
+  const lines = () => all(".pane.lit .cm-line").map(l => l.innerText.replace(/\n/g, "")).join("\n");
+  const paste = t => { const c = new DataTransfer(); c.setData("text/plain", t); $(".pane.lit .cm-content").dispatchEvent(new ClipboardEvent("paste", { clipboardData: c, bubbles: true, cancelable: true })); };
+  const all_ = () => $(".pane.lit .cm-content").dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", keyCode: 65, metaKey: true, bubbles: true, cancelable: true }));
+  node("n.ipynb").click(); await until(() => tab() === "n.ipynb" && $(".cell .out"));
+  is("a notebook is text with blocks", [lines(), $(".cell .out").textContent, $("#lang").value], ["```python\na=1;b=2\n```\n", "kept", "notebook"]);
+  LE.run("format"); await until(() => lines().includes("a = 1")); is("its cells are put in order", lines(), "```python\na = 1\nb = 2\n```\n");
+  await until(() => tab() === "n.ipynb"); $(".pane.lit .cm-content").focus(); all_(); await wait(60); paste("```python\na = 1\nb = 2\n```\n\ndone\n\n```python\nopen"); await wait(1600);
+  is("half a block is not saved yet", [tab(), /no closing/.test($("#problems").textContent)], ["n.ipynb*", true]);
+  all_(); await wait(60); paste("```python\na = 1\nb = 2\n```\n\ndone\n"); await until(() => tab() === "n.ipynb"); is("a whole one is", tab(), "n.ipynb");
+  const pickLang = v => { $("#lang").value = v; $("#lang").dispatchEvent(new Event("change")); };
+  pickLang("source"); await wait(100); is("the file itself can be shown", [lines().startsWith('{"cells":[{"cell_type":"code","metadata":{"k":1.0}'), tab()], [true, "n.ipynb"]);
+  pickLang("notebook"); await wait(100); is("and the text again", [lines(), tab()], ["```python\na = 1\nb = 2\n```\n\ndone\n", "n.ipynb"]);
+  node("o.ipynb").click(); await until(() => tab() === "o.ipynb"); await wait(100); $(".pane.lit .cm-content").focus(); paste("# new\n\n```\nx = 1\n```\n"); await until(() => tab() === "o.ipynb*"); await until(() => tab() === "o.ipynb");
+  is("an empty file becomes a notebook", [tab(), all(".cell").length], ["o.ipynb", 2]);
   await wait(300); post({ end: failed });
 })();

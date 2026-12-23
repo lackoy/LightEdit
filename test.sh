@@ -10,6 +10,7 @@ trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$t"' EXIT
 go vet -tags dev . & jobs="$!"
 go test -race -count=1 -tags dev . & jobs="$jobs $!"
 go build -tags dev -o "$t/dev" . & jobs="$jobs $!"
+(cd web && npx esbuild test/notebook.js --bundle --format=esm --platform=node --inject:test/shim.js --outfile="$t/notebook.mjs" --log-level=warning && node "$t/notebook.mjs" test/files/t.ipynb) & jobs="$jobs $!"
 swiftc -o "$t/browser" web/test/browser.swift & jobs="$jobs $!"
 for j in $jobs; do wait "$j"; done # one at a time, so that a failure stops the script
 mkdir -p "$t/shown/aa" "$t/out"
@@ -18,6 +19,7 @@ echo 1 > "$t/shown/x.constructor"; echo 1 > "$t/shown/y.__proto__"; echo 1 > "$t
 echo 1 > "$t/shown/aa/nk.md"; echo outside > "$t/out/k.md"
 ln -s aa/in.md "$t/shown/inlink.md"; ln -s ../out/k.md "$t/shown/link.md"; ln -s ../out "$t/shown/outfolder"
 mkdir "$t/auto"; echo one > "$t/auto/a.md"; echo two > "$t/auto/b.md"
+echo '{"cells":[{"cell_type":"code","metadata":{"k":1.0},"execution_count":3,"source":["a=1;b=2"],"outputs":[{"output_type":"stream","text":["kept"]}]}],"metadata":{},"nbformat":4,"nbformat_minor":4}' > "$t/auto/n.ipynb"; : > "$t/auto/o.ipynb"
 for p in 4173 4174 4175 4176; do if curl -s -o /dev/null http://127.0.0.1:$p/; then echo "port $p is in use"; exit 1; fi; done
 mkdir "$t/tmp"; export TMPDIR="$t/tmp" # the servers keep their trash here
 "$t/dev" "$t/shown" & server=$!
@@ -41,4 +43,12 @@ wait "$plain"
 wait "$saves"
 [ "$(cat "$t/auto/a.md")" = "A1Cone" ] && [ "$(cat "$t/auto/new.md")" = "made" ] && [ "$(cat "$t/auto/b.md")" = "B2two" ] || { echo "FAIL  autosave: wrong text on disk"; exit 1; }
 echo "ok    autosave: the text is on the disk"
+python3 - "$t/auto" <<'E'
+import json, sys
+n, o = (open(f"{sys.argv[1]}/{f}.ipynb").read() for f in "no")
+want = '{"cells":[{"cell_type":"code","metadata":{"k":1.0},"execution_count":3,"source":["a = 1\\n", "b = 2"],"outputs":[{"output_type":"stream","text":["kept"]}]}, {"cell_type":"markdown","metadata":{},"source":["done"]}],"metadata":{},"nbformat":4,"nbformat_minor":4}\n'
+assert n == want, n
+assert [(c["cell_type"], c["source"]) for c in json.loads(o)["cells"]] == [("markdown", ["# new"]), ("code", ["x = 1"])], o
+print("ok    autosave: notebooks are notebooks on the disk")
+E
 wait "$pick"
