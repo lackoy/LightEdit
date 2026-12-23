@@ -112,6 +112,33 @@
   const began = performance.now(); LE.opened([{ fid: 9999, name: "long.md", dir: "/x", text: "# a" + " ".repeat(100000) + "b\n" }]); await wait(300);
   is("a very long line does not stop the window", [tab(), performance.now() - began < 3000], ["long.md", true]); LE.run("close"); await wait(100);
 
+  // Format
+  const tidy = async (name, src) => {
+    LE.opened([{ fid: 9000 + Math.random(), name, dir: "/x", text: src }]); await wait(80); $("#format").click();
+    for (let i = 0; i < 100 && !/^(Formatted|Fix|This|.* is already)/.test($("#notice").textContent); i++) await wait(20);
+    await wait(40); const out = $(".pane.lit .cm-content").cmTile?.view?.state.doc.toString() ?? all(".pane.lit .cm-line").map(l => l.textContent).join("\n");
+    return out;
+  };
+  const closeIt = async () => { LE.run("undo"); await wait(40); LE.run("close"); await wait(120); };
+  for (const [name, src, want] of [
+    ["f.js", 'const a=1;if(a){b("x;{y")}else{c()}for(let i=0;i<3;i++)d(i);', 'const a = 1;\nif (a) {\n  b("x;{y")\n} else {\n  c()\n}\nfor (let i = 0; i < 3; i++) d(i);'],
+    ["f.ts", "interface A<T>{a:string;b?:T}let f=<T,>(x:T)=>x;", "interface A<T> {\n  a: string;\n  b?: T\n}\n\nlet f = <T,>(x: T) => x;"],
+    ["f.css", ".a{color:red;top:0}b{left:0}", ".a {\n  color: red;\n  top: 0\n}\n\nb {\n  left: 0\n}"],
+    ["f.html", "<div><p>a <b>b</b></p><script>if(a){b()}</"+"script></div>", "<div>\n  <p>a <b>b</b></p>\n  <script>\n    if (a) {\n      b()\n    }\n  </"+"script>\n</div>"],
+    ["f.xml", "<a><b>t <i>x</i></b><c/></a>", "<a>\n  <b>t <i>x</i></b>\n  <c/>\n</a>"],
+    ["f.py", "a=1;b=2\nif a:c(a,b);d()\ns='x;y'", "a = 1\nb = 2\nif a:\n    c(a, b)\n    d()\ns = 'x;y'"],
+    ["f.c", '#include <a.h>\nint main(){int a=1;if(a>0){b();}else c();switch(a){case 1:d();break;}return 0;}', '#include <a.h>\nint main() {\n    int a = 1;\n    if (a > 0) {\n        b();\n    } else c();\n    switch (a) {\n        case 1:\n            d();\n            break;\n    }\n    return 0;\n}'],
+    ["f.java", "class A{int x=1;void f(){try{g();}catch(E e){h();}}}", "class A {\n    int x = 1;\n    void f() {\n        try {\n            g();\n        } catch (E e) {\n            h();\n        }\n    }\n}"],
+    ["f.rs", "fn main(){let a=1;match a{1=>b(),_=>{c();}}}", "fn main() {\n    let a = 1;\n    match a {\n        1 => b(),\n        _ => {\n            c();\n        }\n    }\n}"],
+    ["f.php", "<?php function f($a){if($a){return 1;}return 2;}", "<?php function f($a) {\n    if ($a) {\n        return 1;\n    }\n    return 2;\n}"],
+    ["f.jsonc", '{"a":1,// x\n"b":[1,2]}', '{\n  "a": 1, // x\n  "b": [1, 2]\n}'],
+    ["f.go", "package main;func main(){a();b()}", "package main\n\nfunc main() {\n\ta()\n\tb()\n}\n"],
+    ["f.json", '{"a":[1]}', '{\n  "a": [\n    1\n  ]\n}'],
+    ["g.js", "if(", "if("],
+  ]) { is("puts in order: " + name, await tidy(name, src), want); if (name === "f.js") { LE.run("undo"); await wait(60); is("and one undo takes it back", all(".pane.lit .cm-line").map(l => l.textContent).join("\n"), src); LE.run("redo"); await wait(40); } await closeIt(); }
+  LE.opened([{ fid: 8999, name: "z.kt", dir: "/x", text: "val a=1" }]); await wait(80); is("no Format where it does nothing", $("#format").offsetWidth, 0); LE.run("close"); await wait(100);
+  LE.opened([{ fid: 8998, name: "z.js", dir: "/x", text: "a();".repeat(100) }]); await wait(80); is("long lines give a hint", $("#notice").textContent, "z.js has very long lines. ⇧⌥F puts it in order"); LE.run("close"); await wait(100);
+
   LE.opened([{ fid: 9998, name: "n.ipynb", dir: "/x", text: JSON.stringify({ cells: [{ cell_type: "markdown", source: "##Title" }, { cell_type: "code", source: "def f(): pass", outputs: [{ output_type: "stream", text: "done\n" }] }] }) }]);
   for (let i = 0; i < 100 && !$(".cell pre"); i++) await wait(20);
   is("a notebook opens with its page next to it", [tab(), $(".cell h2")?.textContent, all(".cell code span").length > 0, $(".cell .out")?.textContent], ["n.ipynb", "Title", true, "done"]);

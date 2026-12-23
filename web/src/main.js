@@ -1,13 +1,14 @@
 import { el, bridge, cmd, call, count, style, theme, phrases, renderMath, remoteImages } from "./look.js";
 import { EditorState, Text, Compartment, Annotation, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, placeholder, rectangularSelection } from "@codemirror/view";
-import { history, historyKeymap, defaultKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
+import { history, historyKeymap, isolateHistory, defaultKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
 import { syntaxHighlighting, indentOnInput, bracketMatching, foldGutter, foldKeymap, indentUnit, syntaxTree, syntaxTreeAvailable, language, DocInput } from "@codemirror/language";
 import { autocompletion, acceptCompletion, selectedCompletion, closeBrackets, closeBracketsKeymap, startCompletion, closeCompletion, moveCompletionSelection } from "@codemirror/autocomplete";
 import { linter, lintGutter, nextDiagnostic, forEachDiagnostic } from "@codemirror/lint";
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
 import { LANGS, byId, forName, markdownCommands, tooLong } from "./langs.js";
 import { tableMove } from "./slash.js";
+import { canFormat, format, changes } from "./format.js";
 import { indentColors } from "./indent.js";
 import { paintAll } from "./paint.js";
 import { iconFor, newFile, newFolder } from "./icons.js";
@@ -359,6 +360,7 @@ function renderStatus() {
   const d = current(), v = editPane().view, s = v.state, head = s.selection.main.head, line = s.doc.lineAt(head);
   $("pos").textContent = `Line ${line.number}, Col ${head - line.from + 1}`;
   $("lang").value = d.lang.id;
+  $("format").hidden = !canFormat(d.lang);
   let n = 0, first = null;
   forEachDiagnostic(s, (x, from) => { n++; if (!first || from < first.from) first = { from, msg: x.message }; });
   const b = $("problems");
@@ -372,6 +374,21 @@ function notice(msg) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => $("notice").textContent = "", 5000);
 }
+let formatting = false;
+async function formatCode() {
+  const v = editPane().view, d = v.leDoc, state = v.state;
+  if (formatting) return;
+  formatting = true;
+  try {
+    const out = await format(d.lang, state);
+    if (!d.views.includes(v) || !v.state.doc.eq(state.doc)) { notice("Not formatted, because the text changed meanwhile"); return; }
+    const list = changes(state.doc.toString(), out);
+    if (list.length) v.dispatch({ changes: list, annotations: isolateHistory.of("full"), userEvent: "format", scrollIntoView: true });
+    notice(list.length ? `Formatted ${d.name}. ${cmd}Z takes it back` : `${d.name} is already in order`);
+  } catch (e) { notice(e.message); } finally { formatting = false; }
+  v.focus();
+}
+function squeezed(d) { for (const l of text(d).iterLines()) if (l.length > 300) return true; return false; }
 function setLang(d, lang) {
   d.lang = lang; d.checked = null;
   const effects = d.langBox.reconfigure(langExtensions(lang, d));
@@ -403,6 +420,7 @@ function opened(list) {
   if (!last) return;
   openInPane(last);
   if (last.lang.id === "notebook" && panes.length === 1) setSecond("preview"); // the source alone is hard to read
+  if (last.lang.id !== "notebook" && canFormat(last.lang) && squeezed(last)) notice(`${last.name} has very long lines. ${cmd === "⌘" ? "⇧⌥F" : "Shift+Alt+F"} puts it in order`);
   follow(last);
   const blank = docs.find(d => !d.fid && d !== last && !d.views.length && !text(d).length && !isDirty(d));
   if (blank) { docs.splice(docs.indexOf(blank), 1); untitled = 0; renderTabs(); }
@@ -928,6 +946,7 @@ const commands = {
   quit,
   undo: undoIn("past", "next", undo),
   redo: undoIn("next", "past", redo),
+  format: formatCode,
   find: () => openSearchPanel(editPane().view),
   preview: () => setSecond("preview"),
   split: () => setSecond("edit"),
@@ -943,7 +962,7 @@ window.LE = { run: name => commands[name]?.(), opened };
 $("bar").addEventListener("mousedown", e => {
   if (e.button === 0 && !e.target.closest("button, .tab")) { e.preventDefault(); call("grab"); }
 });
-for (const id of ["new", "open", "save", "preview", "split", "side"]) $(id).addEventListener("click", commands[id]);
+for (const id of ["new", "open", "save", "preview", "split", "side", "format"]) $(id).addEventListener("click", commands[id]);
 $("problems").addEventListener("click", () => { const v = editPane().view; v.focus(); nextDiagnostic(v); });
 for (const l of LANGS) { const o = el("option", "", l.name); o.value = l.id; $("lang").append(o); }
 call("theme", {}).then(r => { $("theme").value = r.mode || ""; });

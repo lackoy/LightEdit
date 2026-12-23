@@ -6,7 +6,7 @@ const DEEPEST = 12; // more steps than this keep the look of the last one
 const lines = Array.from({ length: DEEPEST }, (_, i) => Decoration.line({ class: `ind ind-${i + 1}` }));
 
 // How wide one step is in this file: a tab, or the most common step between lines.
-function stepOf(state) {
+export function stepOf(state) {
   const seen = {};
   let last = 0, tabs = 0, spaces = 0, n = 0;
   for (const it = state.doc.iterLines(1, Math.min(state.doc.lines, 400) + 1); !it.next().done && n < 400; n++) {

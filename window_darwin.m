@@ -199,7 +199,7 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
       folders = dispatch_queue_create("lightedit.folders", DISPATCH_QUEUE_SERIAL); // may be on a slow volume
       search = dispatch_queue_create("lightedit.search", DISPATCH_QUEUE_SERIAL); // reads many folders
     });
-    dispatch_queue_t q = [m isEqual:@"render"] ? preview : [m isEqual:@"lint"] ? checks : [m isEqual:@"list"] ? folders : [m isEqual:@"files"] ? search : files;
+    dispatch_queue_t q = [m isEqual:@"render"] ? preview : [m isEqual:@"lint"] || [m isEqual:@"format"] ? checks : [m isEqual:@"list"] ? folders : [m isEqual:@"files"] ? search : files;
     dispatch_async(q, ^{
       NSString *r = take(goCall((char *)m.UTF8String, (char *)p.UTF8String));
       dispatch_async(dispatch_get_main_queue(), ^{ reply(r, nil); });
@@ -295,6 +295,7 @@ static NSURL *home(void) { return [NSURL URLWithString:view ? @"lightedit://app/
   [m addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
   [m addItem:NSMenuItem.separatorItem];
   [self add:@"Find and Replace" run:@"find" key:@"f" mods:cmd to:m];
+  [self add:@"Format Code" run:@"format" key:@"f" mods:NSEventModifierFlagShift | NSEventModifierFlagOption to:m];
   [self add:@"Choose Language…" run:@"findLang" key:@"l" mods:cmd to:m];
   m = [self menu:@"View" in:bar];
   [self add:@"Show Folder" run:@"side" key:@"b" mods:cmd to:m];

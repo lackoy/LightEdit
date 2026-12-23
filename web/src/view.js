@@ -6,6 +6,7 @@ import { selectAll } from "@codemirror/commands";
 import { search, searchKeymap, openSearchPanel, highlightSelectionMatches } from "@codemirror/search";
 import { StyleModule } from "style-mod";
 import { byId, forName, tooLong } from "./langs.js";
+import { canFormat, format } from "./format.js";
 import { outline } from "./outline.js";
 import { indentColors } from "./indent.js";
 import { iconFor } from "./icons.js";
@@ -18,11 +19,11 @@ let here = null, chosen = null; // the marked entry; the one clicked stays marke
 const ROWS = 600; // more entries than this are not drawn
 
 document.body.className = "view";
-const bar = el("header"), name = el("h1"), facts = el("span", "facts"), raw = el("button", "", "Source"), edit = el("button", "", "Edit");
+const bar = el("header"), name = el("h1"), facts = el("span", "facts"), raw = el("button", "", "Source"), order = el("button", "", "Format"), edit = el("button", "", "Edit");
 const side = el("nav"), main = el("main");
 bar.id = "bar"; side.id = "outline"; main.id = "sheet"; side.setAttribute("aria-label", "Outline");
-raw.title = "Show the Source (M)"; edit.title = "Open in the Editor (E)";
-bar.append(name, facts, el("div", "grip"), raw, edit);
+raw.title = "Show the Source (M)"; order.title = "Show the Code in Order, without Changing the File (F)"; edit.title = "Open in the Editor (E)";
+bar.append(name, facts, el("div", "grip"), order, raw, edit);
 const work = el("div"); work.id = "work"; work.append(side, main);
 document.body.replaceChildren(bar, work);
 StyleModule.mount(document, style.module);
@@ -38,6 +39,7 @@ async function show(f) {
   const paged = f.lang?.page;
   document.title = name.textContent = f.name; name.title = f.dir ? f.dir + "/" + f.name : f.name;
   raw.hidden = !paged; raw.setAttribute("aria-pressed", String(!!f.raw)); edit.hidden = !!f.err;
+  order.hidden = !!f.err || paged && !f.raw || !canFormat(f.lang); order.setAttribute("aria-pressed", String(f.was != null));
   facts.textContent = f.err ? "" : [f.lang.name, count(f.text.replace(/\n$/, "").split("\n").length, "line"), bytes(new Blob([f.text]).size)].join(", ");
   try {
     if (f.err) problem(f.err);
@@ -157,6 +159,18 @@ function zoom(to) {
   code?.requestMeasure();
 }
 const toggleRaw = async () => { if (file?.lang?.page) { file.raw = !file.raw; await show(file); } };
+async function toggleOrder() { // only on the screen; the file stays as it is
+  const f = file;
+  if (!f || order.hidden) return;
+  if (f.was != null) { f.text = f.was; f.was = null; }
+  else {
+    let out;
+    try { out = await format(f.lang, EditorState.create({ doc: f.text })); } catch (e) { facts.textContent = e.message; return; }
+    if (f !== file || f.was != null) return;
+    f.was = f.text; f.text = out;
+  }
+  await show(f);
+}
 const step = by => { if (files.length > 1) show(files[(files.indexOf(file) + by + files.length) % files.length]); };
 const commands = {
   close: () => call("quit"), quit: () => call("quit"),
@@ -166,7 +180,7 @@ const commands = {
     if (input) input.select(); else if (code) { code.focus(); selectAll(code); } else if (page) getSelection().selectAllChildren(page);
   },
   find: async () => { if (!code) await toggleRaw(); if (code) openSearchPanel(code); }, // a page has no search of its own
-  raw: toggleRaw, next: () => step(1), prev: () => step(-1),
+  raw: toggleRaw, format: toggleOrder, next: () => step(1), prev: () => step(-1),
   bigger: () => zoom(size + 1), smaller: () => zoom(size - 1), actual: () => zoom(15),
 };
 function opened(list) {
@@ -182,7 +196,7 @@ function opened(list) {
   if (first) show(first);
 }
 window.LE = { run: name => commands[name]?.(), opened };
-raw.addEventListener("click", toggleRaw); edit.addEventListener("click", commands.edit);
+raw.addEventListener("click", toggleRaw); order.addEventListener("click", toggleOrder); edit.addEventListener("click", commands.edit);
 bar.addEventListener("mousedown", e => { if (e.button === 0 && !e.target.closest("button")) { e.preventDefault(); call("grab"); } });
 for (const ev of ["dragover", "drop"]) addEventListener(ev, e => e.preventDefault());
 addEventListener("keydown", e => {
@@ -195,6 +209,7 @@ addEventListener("keydown", e => {
   else if (e.code === "Escape" || e.code === "KeyQ") commands.close();
   else if (e.code === "KeyE") commands.edit();
   else if (e.code === "KeyM") toggleRaw();
+  else if (e.code === "KeyF" && !e.shiftKey) toggleOrder();
   else if (e.code === "ArrowRight" && !e.shiftKey) step(1);
   else if (e.code === "ArrowLeft" && !e.shiftKey) step(-1);
   else return;

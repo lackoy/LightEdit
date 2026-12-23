@@ -26,6 +26,7 @@
   key("Escape", { keyCode: 27 }); await wait(150); is("Escape closes only the search", [!!$(".cm-search"), asked.includes("quit")], [false, false]);
   is("Go", [await next(), outline()], ["b.go", ["point", "list", "shape", "move", "main"]]);
   is("Python", [await next(), outline()], ["c.py", ["Cart", ">add", "total"]]);
+  { const was = $(".cm-content").innerText; key("KeyF"); await wait(200); is("F puts it in order", $("[aria-pressed=true]")?.textContent, "Format"); key("KeyF"); await wait(200); is("and back", $(".cm-content").innerText === was); }
   is("TypeScript", [await next(), outline()], ["d.ts", ["User", "Id", "Shop", ">open", "buy", "Kind", "add", "later", "Last"]]);
   is("C", [await next(), outline()], ["e.c", ["point", "find", "main"]]);
   is("Rust", [await next(), outline()], ["f.rs", ["Drive", ">go", "Car", "impl Drive for Car", ">go", "main"]]);

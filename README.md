@@ -12,6 +12,8 @@ The side bar shows the folder of the open file. Open a folder with `⌘O`, by dr
 
 Jupyter notebooks (`.ipynb`) are shown as a page too: Markdown, code in colour, and saved text and picture output. Nothing runs, and HTML output is left out. `lcat` shows the page, and the editor opens it next to the source.
 
+`⇧⌥F`, or Format at the bottom, puts code in order: one statement on a line, indented by its depth. It works for Go, JSON, JavaScript, TypeScript, CSS, HTML, Vue, XML, Python, Java, C, C++, Rust and PHP. Only white space changes, except in Go, where it is `gofmt`, and in Python, where a new line takes the place of `;`. A file with syntax errors stays as it is. In `lcat`, `F` shows the code in order without changing the file.
+
 `⌘P` finds a file by a few letters of its name, first among the open files, then in the folder. When the side bar shows your home folder only because a file in it is open, the folders in it are not searched. `⌘L` picks the language the same way. `⌘1` to `⌘8` go to a tab and `⌘9` to the last one.
 
 Each step of indentation has its own colour. LightEdit finds out from the file whether a step is a tab or a number of spaces.

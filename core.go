@@ -442,7 +442,7 @@ func (c *core) path(fid int) string {
 
 // viewerMay lists all that the window of lcat may ask for. None of it changes a file.
 func viewerMay(method string) bool {
-	return slices.Contains([]string{"ready", "grab", "theme", "browse", "quit", "edit", "render"}, method)
+	return slices.Contains([]string{"ready", "grab", "theme", "browse", "quit", "edit", "render", "format"}, method)
 }
 
 // mayEdit tells whether the viewer may start the editor now: only within two
@@ -502,6 +502,8 @@ func (c *core) call(method string, body []byte) any {
 		return result{}
 	case "render":
 		return map[string]string{"html": render(p.Fid, p.Text, p.Lang)}
+	case "format":
+		return map[string]string{"text": tidy(p.Lang, p.Text)}
 	case "lint":
 		return lint(p.Lang, p.Text)
 	}

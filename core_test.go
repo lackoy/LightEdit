@@ -711,3 +711,21 @@ func TestNotebook(t *testing.T) {
 		t.Error("an error in the JSON of a notebook is not found")
 	}
 }
+
+func TestTidy(t *testing.T) {
+	for _, c := range [][3]string{
+		{"go", "package main;func main(){a:=1;b:=2;if a>b{c()}}\n", "package main\n\nfunc main() {\n\ta := 1\n\tb := 2\n\tif a > b {\n\t\tc()\n\t}\n}\n"},
+		{"go", "package main\n\nfunc f() int { return 1 }\n", "package main\n\nfunc f() int { return 1 }\n"},
+		{"go", "package main;var f=func(){x();go func(){y();z()}()}", "package main\n\nvar f = func() {\n\tx()\n\tgo func() {\n\t\ty()\n\t\tz()\n\t}()\n}\n"},
+		{"go", "package main;func", ""},
+		{"json", `{"a":[1,2.50,"<é>"],"b":{}}`, "{\n  \"a\": [\n    1,\n    2.50,\n    \"<é>\"\n  ],\n  \"b\": {}\n}"},
+		{"json", "{\n\t\"a\":1}\n", "{\n\t\"a\": 1\n}\n"},
+		{"json", `{"a":}`, ""},
+		{"notebook", `{"cells":[]}`, "{\n \"cells\": []\n}"},
+		{"text", "a", ""},
+	} {
+		if got := tidy(c[0], c[1]); got != c[2] {
+			t.Errorf("tidy(%s, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}

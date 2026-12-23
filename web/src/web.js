@@ -351,6 +351,7 @@ const answers = {
   ready, restored, draft, theme, browse, save, saveDialog, openDialog, list, create, openNode, render,
   files: allFiles,
   lint: ({ lang, text }) => engine("lint", lang, text),
+  format: ({ lang, text }) => engine("format", lang, text),
   confirm: ({ title, detail, buttons }) => dialog(title, detail, buttons),
   close: ({ fid }) => { files.delete(fid); forget(fid); return {}; },
   dirty: ({ on }) => { dirty = on; return {}; },
@@ -366,6 +367,7 @@ bridge.call = async (method, params) => {
 // The app has these in its menus. ⌘N, ⌘T and ⌘W belong to the browser.
 const KEYS = { s: "save", S: "saveAs", o: "open", p: "findFile", P: "preview", b: "side", l: "findLang", f: "find", "\\": "split" };
 addEventListener("keydown", e => {
+  if (e.code === "KeyF" && e.shiftKey && e.altKey && !e.metaKey && !e.ctrlKey && !document.querySelector("dialog[open]")) { e.preventDefault(); e.stopPropagation(); LE.run("format"); return; }
   if (!(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) || e.altKey || document.querySelector("dialog[open]")) return;
   const k = /^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code.slice(3) : e.key; // a Korean keyboard gives ㄴ for S
   const run = KEYS[e.shiftKey ? k.toUpperCase() : k.toLowerCase()];
@@ -387,7 +389,7 @@ addEventListener("drop", async e => {
 
 // What the buttons say.
 {
-  for (const b of document.querySelectorAll("[title]")) if (!mac) b.title = b.title.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+");
+  for (const b of document.querySelectorAll("[title]")) if (!mac) b.title = b.title.replace("⇧⌥", "Shift+Alt+").replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+");
   document.getElementById("new").title = "New File";
   if (!canPickFolder) document.getElementById("open").title = document.getElementById("open").title.replace("a File or Folder", "Files");
 }
