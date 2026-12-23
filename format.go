@@ -6,21 +6,25 @@ import (
 	"go/ast"
 	"go/format"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"slices"
 	"strings"
 )
 
 // tidy puts Go and JSON in order (web/src/format.js does the other languages).
-// It returns "" when the text has a syntax error.
-func tidy(lang, src string) string {
+// When it cannot, the text is "" and why says the reason, or is "" for a syntax error.
+func tidy(lang, src string) (text, why string) {
 	switch lang {
 	case "go":
+		if knotted(src) {
+			return "", "This code is nested too deeply to format"
+		}
 		out, err := format.Source([]byte(openFuncs(src)))
 		if err != nil {
-			return ""
+			return "", ""
 		}
-		return string(out)
+		return string(out), ""
 	case "json", "notebook":
 		step := "  "
 		if lang == "notebook" {
@@ -30,16 +34,71 @@ func tidy(lang, src string) string {
 		} else if strings.Contains(src, "\n    ") && !strings.Contains(src, "\n  \"") {
 			step = "    "
 		}
+		if indentation(src)*len(step) > maxIndent {
+			return "", "This file is nested too deeply to format"
+		}
 		var b bytes.Buffer
 		if json.Indent(&b, []byte(strings.TrimSpace(src)), "", step) != nil {
-			return ""
+			return "", ""
 		}
 		if strings.HasSuffix(src, "\n") {
 			b.WriteByte('\n')
 		}
-		return b.String()
+		return b.String(), ""
 	}
-	return ""
+	return "", ""
+}
+
+// indentation counts the steps that JSON gets when every value has its own line.
+func indentation(src string) int {
+	deep, sum, quoted := 0, 0, false
+	for i := 0; i < len(src); i++ {
+		switch c := src[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '{' || c == '[':
+			deep++
+			sum += deep
+		case c == '}' || c == ']':
+			deep--
+			sum += max(deep, 0)
+		case c == ',':
+			sum += max(deep, 0)
+		}
+	}
+	return sum
+}
+
+// knotted finds Go code that would keep gofmt busy for minutes: its time grows much
+// faster than the depth of the brackets and the length of one expression.
+func knotted(src string) bool {
+	set := token.NewFileSet()
+	var s scanner.Scanner
+	s.Init(set.AddFile("", set.Base(), len(src)), []byte(src), nil, 0)
+	deep, chain := 0, 0
+	for {
+		_, t, _ := s.Scan()
+		switch t {
+		case token.EOF:
+			return false
+		case token.LPAREN, token.LBRACK, token.LBRACE:
+			deep++
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			deep--
+		}
+		switch {
+		case t == token.COMMA || t == token.SEMICOLON || t == token.LBRACE:
+			chain = 0
+		case t.IsOperator() || t == token.ELSE || t == token.FUNC || t == token.MAP || t == token.CHAN:
+			chain++
+		}
+		if deep > 200 || chain > 3000 {
+			return true
+		}
+	}
 }
 
 // openFuncs starts a new line in every function that has more than one statement on the

@@ -287,12 +287,30 @@ function schedulePreview(wait = 120) {
     if (again) { again = false; schedulePreview(0); }
     if (html == null) return;
     if (panes[1] !== p || panes[0].doc !== d) return;
-    p.md.innerHTML = html; // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
-    renderMath(p.md);
-    if (d.lang.id === "notebook") paintAll(p.md);
+    if (d.lang.id === "notebook") showCells(p.md, html);
+    else { p.md.innerHTML = html; renderMath(p.md); } // goldmark output with raw HTML and script URLs removed; the CSP blocks inline script as well
     remoteImages(p.md, d.remote ||= new Set());
     syncScroll(panes[0]);
   }, wait);
+}
+// Only the cells that changed are made again, so typing in a long notebook stays smooth.
+function showCells(box, html) {
+  const made = document.createElement("template");
+  made.innerHTML = html;
+  const next = [...made.content.children], keys = next.map(c => c.outerHTML);
+  box.querySelector(":scope > .remote")?.remove();
+  const now = [...box.children], old = now.map(c => c.cellKey);
+  let a = 0, z = 0;
+  while (a < now.length && a < next.length && old[a] === keys[a]) a++;
+  while (z < now.length - a && z < next.length - a && old[old.length - 1 - z] === keys[keys.length - 1 - z]) z++;
+  const part = document.createElement("div"), fresh = next.slice(a, next.length - z);
+  fresh.forEach((c, i) => { c.cellKey = keys[a + i]; });
+  part.append(...fresh);
+  renderMath(part, true); paintAll(part);
+  const after = now[now.length - z] || null;
+  now.slice(a, now.length - z).forEach(c => c.remove());
+  [...box.childNodes].forEach(c => { if (c.nodeType !== 1) c.remove(); });
+  for (const c of [...part.children]) box.insertBefore(c, after);
 }
 function syncScroll(p) {
   const out = panes[1];
@@ -380,12 +398,12 @@ async function formatCode() {
   if (formatting) return;
   formatting = true;
   try {
-    const out = await format(d.lang, state);
+    const out = await Promise.race([format(d.lang, state), new Promise((_, no) => setTimeout(no, 20000, new Error("Formatting takes too long, so nothing was changed")))]);
     if (!d.views.includes(v) || !v.state.doc.eq(state.doc)) { notice("Not formatted, because the text changed meanwhile"); return; }
     const list = changes(state.doc.toString(), out);
     if (list.length) v.dispatch({ changes: list, annotations: isolateHistory.of("full"), userEvent: "format", scrollIntoView: true });
     notice(list.length ? `Formatted ${d.name}. ${cmd}Z takes it back` : `${d.name} is already in order`);
-  } catch (e) { notice(e.message); } finally { formatting = false; }
+  } catch (e) { notice(e instanceof RangeError ? "This code is nested too deeply to format" : e.message); } finally { formatting = false; }
   v.focus();
 }
 function squeezed(d) { for (const l of text(d).iterLines()) if (l.length > 300) return true; return false; }
@@ -453,9 +471,10 @@ async function autosave(d, now) {
   clearTimeout(d.saveTimer);
   if (!bridge.autosave || !d.fid || d.manual || !docs.includes(d) || !isDirty(d)) return;
   if (busy && !now) { queueSave(d); return; } // a question is open
-  const doc = text(d);
-  let r;
-  try { r = await call("save", { fid: d.fid, text: doc.toString(), auto: true }); } catch (e) { r = { err: e.message }; }
+  const doc = text(d), running = call("save", { fid: d.fid, text: doc.toString(), auto: true }).catch(e => ({ err: e.message }));
+  d.saving = running; // closing the tab waits for it
+  const r = await running;
+  if (d.saving === running) d.saving = null;
   if (r.skip) return;
   if (r.conflict || r.err) {
     d.manual = true;
@@ -465,6 +484,7 @@ async function autosave(d, now) {
   d.saved = doc;
   if (!d.toldAuto) { d.toldAuto = true; notice(`${d.name} is saved as you type`); }
   queueDraft(d);
+  if (isDirty(d)) queueSave(d); // changed or undone meanwhile
   renderTabs();
 }
 // Leaving the page: nothing may wait for a timer.
@@ -476,6 +496,9 @@ if (bridge.autosave) {
 
 async function save(d, as) {
   clearTimeout(d.saveTimer);
+  try { return await saveNow(d, as); } finally { if (isDirty(d)) queueSave(d); } // also after Cancel
+}
+async function saveNow(d, as) {
   const doc = text(d), content = doc.toString();
   let r;
   if (as || !d.fid) r = await call("saveDialog", { fid: d.fid, name: /\.[^.]+$/.test(d.name) || d.fid ? d.name : `${d.name}.${d.lang.ext?.[0] || "txt"}`, text: content });
@@ -504,6 +527,7 @@ async function save(d, as) {
   return true;
 }
 async function mayDiscard(d) {
+  await d.saving; await null; // its answer decides what counts as saved
   if (!d.discard) await autosave(d, true);
   if (!isDirty(d) || d.discard?.eq(text(d))) return true;
   openInPane(d);
@@ -530,6 +554,7 @@ const closeDoc = d => guarded(async () => {
 });
 const quit = () => guarded(async () => {
   docs.forEach(d => { d.discard = null; });
+  await Promise.all(docs.map(d => d.saving)); await null;
   for (let d; d = docs.find(d => isDirty(d) && !d.discard?.eq(text(d)));) if (!await mayDiscard(d)) return;
   call("quit");
 });

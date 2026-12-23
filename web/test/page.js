@@ -115,7 +115,7 @@
   // Format
   const tidy = async (name, src) => {
     LE.opened([{ fid: 9000 + Math.random(), name, dir: "/x", text: src }]); await wait(80); $("#format").click();
-    for (let i = 0; i < 100 && !/^(Formatted|Fix|This|.* is already)/.test($("#notice").textContent); i++) await wait(20);
+    for (let i = 0; i < 150 && !/^(Formatted|Fix|This|.* is already)/.test($("#notice").textContent); i++) await wait(20);
     await wait(40); const out = $(".pane.lit .cm-content").cmTile?.view?.state.doc.toString() ?? all(".pane.lit .cm-line").map(l => l.textContent).join("\n");
     return out;
   };
@@ -134,15 +134,30 @@
     ["f.jsonc", '{"a":1,// x\n"b":[1,2]}', '{\n  "a": 1, // x\n  "b": [1, 2]\n}'],
     ["f.go", "package main;func main(){a();b()}", "package main\n\nfunc main() {\n\ta()\n\tb()\n}\n"],
     ["f.json", '{"a":[1]}', '{\n  "a": [\n    1\n  ]\n}'],
+    ["h.js", "const x = {\n  list: [\n    {\n      a: 1,\n    },\n  ],\n};\nswitch (a) {\n  case 1: {\n    b();\n  }\n}\n{\n  c();\n}", 0],
+    ["h.c", "int f() {\n    switch (a) {\n        case 1: {\n            b();\n        }\n    }\n    {\n        d();\n    }\n}", 0],
+    ["h.vue", '<template lang="pug">\nul\n  li a\n    b x\n</template>\n<i18n>\na:\n  b: 1\n</i18n>', 0],
+    ["h.html", "<div>\n  <pre>{{ a }}\n   b   c\n      d</pre>\n</div>", 0],
+    ["i.html", '<div><div class="mermaid">a\n  b</div></div>', '<div>\n  <div class="mermaid">a\n  b</div>\n</div>'],
+    ["h.php", "<?php\na();\n?>\n", 0],
+    ["h.xml", '<html xmlns="http://www.w3.org/1999/xhtml"><p><b>H</b><i>W</i></p></html>', '<html xmlns="http://www.w3.org/1999/xhtml">\n  <p><b>H</b><i>W</i></p>\n</html>'],
+    ["deep.js", "{".repeat(1500) + "b;".repeat(20000) + "}".repeat(1500), 0],
     ["g.js", "if(", "if("],
-  ]) { is("puts in order: " + name, await tidy(name, src), want); if (name === "f.js") { LE.run("undo"); await wait(60); is("and one undo takes it back", all(".pane.lit .cm-line").map(l => l.textContent).join("\n"), src); LE.run("redo"); await wait(40); } await closeIt(); }
+  ]) { is("puts in order: " + name, await tidy(name, src), want || src); if (name === "f.js") { LE.run("undo"); await wait(60); is("and one undo takes it back", all(".pane.lit .cm-line").map(l => l.textContent).join("\n"), src); LE.run("redo"); await wait(40); } await closeIt(); }
   LE.opened([{ fid: 8999, name: "z.kt", dir: "/x", text: "val a=1" }]); await wait(80); is("no Format where it does nothing", $("#format").offsetWidth, 0); LE.run("close"); await wait(100);
   LE.opened([{ fid: 8998, name: "z.js", dir: "/x", text: "a();".repeat(100) }]); await wait(80); is("long lines give a hint", $("#notice").textContent, "z.js has very long lines. ⇧⌥F puts it in order"); LE.run("close"); await wait(100);
 
   LE.opened([{ fid: 9998, name: "n.ipynb", dir: "/x", text: JSON.stringify({ cells: [{ cell_type: "markdown", source: "##Title" }, { cell_type: "code", source: "def f(): pass", outputs: [{ output_type: "stream", text: "done\n" }] }] }) }]);
   for (let i = 0; i < 100 && !$(".cell pre"); i++) await wait(20);
   is("a notebook opens with its page next to it", [tab(), $(".cell h2")?.textContent, all(".cell code span").length > 0, $(".cell .out")?.textContent], ["n.ipynb", "Title", true, "done"]);
-  LE.run("preview"); LE.run("close"); await wait(150);
+  const cells = all(".cell"); $(".pane.lit .cm-content").focus(); await wait(100);
+  const src = act().textContent; act().dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", keyCode: 65, metaKey: true, bubbles: true, cancelable: true })); await wait(60);
+  { const c = new DataTransfer(); c.setData("text/plain", src.replace("pass", "stop")); act().dispatchEvent(new ClipboardEvent("paste", { clipboardData: c, bubbles: true, cancelable: true })); }
+  for (let i = 0; i < 100 && !$(".cell pre code")?.textContent.includes("stop"); i++) await wait(20);
+  is("only the changed cell is made again", [$(".cell pre code")?.textContent, all(".cell").length, all(".cell")[0] === cells[0], all(".cell")[1] === cells[1]], ["def f(): stop", 2, true, false]);
+  LE.run("undo"); await wait(300); LE.run("preview"); LE.run("close"); await wait(150);
+  await fresh("$$\\begin{matrix}" + "&".repeat(2000) + "\\\\".repeat(2000) + "\\end{matrix}$$\n\n$x$\n"); LE.run("preview"); for (let i = 0; i < 100 && !$(".md math"); i++) await wait(20);
+  is("a giant formula stays text", [all(".md math").length, $(".md .math").title], [1, "This formula is too large to show"]); LE.run("preview");
 
   // Side bar
   const hidden = () => !tree.offsetWidth;

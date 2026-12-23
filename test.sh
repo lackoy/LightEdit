@@ -39,6 +39,6 @@ STORE=1 "$t/browser" http://127.0.0.1:4175/pick web/test/site.js & pick=$!
 wait "$view"
 wait "$plain"
 wait "$saves"
-[ "$(cat "$t/auto/a.md")" = "A1one" ] && [ "$(cat "$t/auto/new.md")" = "made" ] && [ "$(cat "$t/auto/b.md")" = "B2two" ] || { echo "FAIL  autosave: wrong text on disk"; exit 1; }
+[ "$(cat "$t/auto/a.md")" = "A1Cone" ] && [ "$(cat "$t/auto/new.md")" = "made" ] && [ "$(cat "$t/auto/b.md")" = "B2two" ] || { echo "FAIL  autosave: wrong text on disk"; exit 1; }
 echo "ok    autosave: the text is on the disk"
 wait "$pick"

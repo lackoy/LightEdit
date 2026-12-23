@@ -10,17 +10,19 @@ const canPick = !!window.showOpenFilePicker, canPickFolder = !!window.showDirect
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 // ---------- Go ----------
-let worker = null, asked = 0;
+let worker = null, up = false, asked = 0;
 const waiting = new Map();
 function restart(why) { // the next request starts a new one
-  worker?.terminate(); worker = null;
+  worker?.terminate(); worker = null; up = false;
   for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(new Error(why)); }
   waiting.clear();
 }
+const limit = w => { w.timer = setTimeout(restart, MAX_WAIT, "This file takes too long to check"); };
 function engine(...args) {
   if (!worker) {
     worker = new Worker("engine.js");
     worker.onmessage = ({ data }) => {
+      if (data.ready) { up = true; waiting.forEach(limit); return; }
       const w = waiting.get(data.id);
       waiting.delete(data.id);
       clearTimeout(w?.timer);
@@ -29,7 +31,7 @@ function engine(...args) {
     };
     worker.onerror = () => restart("The checker stopped");
   }
-  return new Promise((resolve, reject) => { waiting.set(++asked, { resolve, reject, timer: setTimeout(restart, MAX_WAIT, "This file takes too long to check") }); worker.postMessage({ id: asked, args }); });
+  return new Promise((resolve, reject) => { const w = { resolve, reject }; waiting.set(++asked, w); if (up) limit(w); worker.postMessage({ id: asked, args }); });
 }
 
 // ---------- files ----------

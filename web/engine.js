@@ -6,6 +6,7 @@ const ready = (async () => {
   if (!r.ok) throw new Error("engine.wasm: " + r.status);
   const { instance } = await WebAssembly.instantiate(await r.arrayBuffer(), go.importObject);
   go.run(instance).then(() => { stopped = true; });
+  postMessage({ ready: true }); // the time limit of web.js starts here, not with the download
 })();
 onmessage = async ({ data: { id, args } }) => {
   try { await ready; } catch (e) { stopped = true; }

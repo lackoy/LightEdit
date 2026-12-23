@@ -15,6 +15,12 @@
   await until(() => node("a.md")); node("a.md").click(); await until(() => tab() === "a.md");
   type("A1"); await until(() => tab() === "a.md"); await wait(100); await until(() => tab() === "a.md");
   is("saved without asking", tab(), "a.md");
+  const real = window.fetch, soon = async ms => { for (let i = 0; i < ms / 20; i++) await wait(20); };
+  window.fetch = (u, o) => String(u).endsWith("/saveDialog") ? Promise.resolve(new Response('{"cancel":true}', { headers: { "Content-Type": "application/json" } })) : real(u, o);
+  type("C"); await until(() => tab() === "a.md*"); LE.run("saveAs"); await wait(50); await until(() => tab() === "a.md"); is("a cancelled Save As does not stop the saving", tab(), "a.md");
+  // The answer of a save is slow, and the text is undone before it comes.
+  window.fetch = async (u, o) => { const r = await real(u, o); if (String(u).endsWith("/save")) await wait(700); return r; };
+  await soon(700); type("D"); await until(() => tab() === "a.md*"); await wait(1150); LE.run("undo"); await wait(50); LE.run("close"); await until(() => !tab().startsWith("a.md")); window.fetch = real;
   node("b.md").click(); await until(() => tab() === "b.md"); type("B2"); await wait(50); LE.run("close");
   await until(() => !tab().startsWith("b.md")); is("closing right after typing saves too", tab().startsWith("b.md"), false);
   await wait(300); post({ end: failed });

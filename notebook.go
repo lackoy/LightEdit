@@ -13,31 +13,56 @@ import (
 // A Jupyter notebook is JSON: cells with Markdown or code, and what the code printed.
 // It is only shown. Nothing runs, and HTML and SVG output is left out because it could
 // hold scripts; notebooks nearly always hold the same as plain text or a picture too.
+// Before version 4 (2015) the cells were in worksheets and some names were different.
 type notebook struct {
-	Cells []struct {
-		Type        string                      `json:"cell_type"`
-		Source      lines                       `json:"source"`
-		Count       *int                        `json:"execution_count"`
-		Outputs     []output                    `json:"outputs"`
-		Attachments map[string]map[string]lines `json:"attachments"`
-	} `json:"cells"`
-	Metadata struct {
-		Info   struct{ Name string }     `json:"language_info"`
-		Kernel struct{ Language string } `json:"kernelspec"`
-	} `json:"metadata"`
+	Cells  []loose[cell] `json:"cells"`
+	Sheets []struct {
+		Cells []loose[cell] `json:"cells"`
+	} `json:"worksheets"`
+	Metadata loose[struct {
+		Info   loose[struct{ Name lines }]     `json:"language_info"`
+		Kernel loose[struct{ Language lines }] `json:"kernelspec"`
+	}] `json:"metadata"`
+}
+
+type cell struct {
+	Type        lines                              `json:"cell_type"`
+	Source      lines                              `json:"source"`
+	Input       lines                              `json:"input"` // version 3
+	Level       loose[int]                         `json:"level"` // version 3
+	Count       loose[json.Number]                 `json:"execution_count"`
+	OldCount    loose[json.Number]                 `json:"prompt_number"` // version 3
+	Outputs     loose[[]loose[output]]             `json:"outputs"`
+	Attachments loose[map[string]map[string]lines] `json:"attachments"`
 }
 
 type output struct {
-	Type      string           `json:"output_type"`
-	Text      lines            `json:"text"`
-	Data      map[string]lines `json:"data"`
-	Name      string           `json:"ename"`
-	Value     string           `json:"evalue"`
-	Traceback []string         `json:"traceback"`
+	Type      lines                   `json:"output_type"`
+	Text      lines                   `json:"text"`
+	Data      loose[map[string]lines] `json:"data"`
+	Name      lines                   `json:"ename"`
+	Value     lines                   `json:"evalue"`
+	Traceback loose[[]lines]          `json:"traceback"`
+	PNG       lines                   `json:"png"` // version 3, as is the next one
+	JPEG      lines                   `json:"jpeg"`
+	Latex     lines                   `json:"latex"`
+	HTML      lines                   `json:"html"`
 }
 
-// lines is text that a notebook stores whole or as a list of lines. Anything else,
-// such as the data of an interactive chart, counts as empty.
+// loose is a value that stays empty when the file holds something else there, so that
+// one odd field does not hide the whole notebook.
+type loose[T any] struct{ V T }
+
+func (l *loose[T]) UnmarshalJSON(b []byte) error {
+	var v T
+	if json.Unmarshal(b, &v) == nil {
+		l.V = v
+	}
+	return nil
+}
+
+// lines is text that a notebook stores whole or as a list of lines. A number is kept as
+// it is written. Anything else, such as the data of an interactive chart, counts as empty.
 type lines string
 
 func (l *lines) UnmarshalJSON(b []byte) error {
@@ -47,6 +72,8 @@ func (l *lines) UnmarshalJSON(b []byte) error {
 		*l = lines(one)
 	} else if json.Unmarshal(b, &many) == nil {
 		*l = lines(strings.Join(many, ""))
+	} else if b[0] == '-' || b[0] >= '0' && b[0] <= '9' {
+		*l = lines(b)
 	}
 	return nil
 }
@@ -62,38 +89,55 @@ var (
 
 func renderNotebook(fid int, src string) string {
 	var nb notebook
-	if err := json.Unmarshal([]byte(src), &nb); err != nil || nb.Cells == nil {
-		return `<p class="none">This file cannot be shown as a notebook. The source may have an error.</p>`
+	if err := json.Unmarshal([]byte(src), &nb); err != nil || nb.Cells == nil && nb.Sheets == nil {
+		return none("This file cannot be shown as a notebook. The source may have an error.")
 	}
-	lang := strings.ToLower(nb.Metadata.Info.Name)
+	for _, s := range nb.Sheets {
+		nb.Cells = append(nb.Cells, s.Cells...)
+	}
+	about := nb.Metadata.V
+	lang := strings.ToLower(string(about.Info.V.Name))
 	if lang == "" {
-		lang = strings.ToLower(nb.Metadata.Kernel.Language)
+		lang = strings.ToLower(string(about.Kernel.V.Language))
 	}
 	if !langName.MatchString(lang) {
 		lang = "python"
 	}
 	ids := &headingIDs{next: map[string]int{}} // one for all cells, so that links between them work
+	left := newBudget()
 	var b strings.Builder
-	for _, c := range nb.Cells {
-		text := strings.TrimRight(string(c.Source), "\n")
-		if strings.TrimSpace(text) == "" && len(c.Outputs) == 0 {
+	for _, one := range nb.Cells {
+		if left.bytes == 0 {
+			b.WriteString(none("The rest of this notebook is too large to show."))
+			break
+		}
+		c := one.V
+		text := strings.TrimRight(string(c.Source+c.Input), "\n")
+		if strings.TrimSpace(text) == "" && len(c.Outputs.V) == 0 {
 			continue
 		}
 		b.WriteString(`<section class="cell">`)
 		switch c.Type {
+		case "heading": // version 3
+			b.WriteString(convert(fid, strings.Repeat("#", min(6, max(1, c.Level.V)))+" "+strings.ReplaceAll(text, "\n", " "), ids, nil, left))
 		case "markdown":
 			files := map[string]string{}
-			for name, data := range c.Attachments {
+			for name, data := range c.Attachments.V {
 				files[name] = picture(data)
 			}
-			b.WriteString(convert(fid, looseHeadings(text), ids, files))
+			b.WriteString(convert(fid, looseHeadings(text), ids, files, left))
 		case "code":
-			if c.Count != nil {
-				fmt.Fprintf(&b, `<span class="ran">%d</span>`, *c.Count)
+			if n := c.Count.V + c.OldCount.V; n != "" {
+				fmt.Fprintf(&b, `<span class="ran">%s</span>`, html.EscapeString(string(n)))
 			}
+			left.take(len(text))
 			fmt.Fprintf(&b, `<pre><code class="language-%s">%s</code></pre>`, lang, html.EscapeString(text))
-			for _, o := range c.Outputs {
-				b.WriteString(o.html(fid, ids))
+			for _, o := range c.Outputs.V {
+				h := o.V.html(fid, ids, left)
+				if !left.take(len(h)) {
+					break
+				}
+				b.WriteString(h)
 			}
 		default:
 			b.WriteString("<pre>" + html.EscapeString(text) + "</pre>")
@@ -101,36 +145,44 @@ func renderNotebook(fid int, src string) string {
 		b.WriteString("</section>\n")
 	}
 	if b.Len() == 0 {
-		return `<p class="none">This notebook is empty.</p>`
+		return none("This notebook is empty.")
 	}
 	return b.String()
 }
 
-func (o output) html(fid int, ids *headingIDs) string {
+func (o output) html(fid int, ids *headingIDs, left *budget) string {
+	data := o.Data.V
+	if data == nil {
+		data = map[string]lines{"image/png": o.PNG, "image/jpeg": o.JPEG, "text/latex": o.Latex, "text/html": o.HTML, "text/plain": o.Text}
+	}
 	switch o.Type {
 	case "stream":
 		return printed(string(o.Text), "")
-	case "error":
-		text := strings.Join(o.Traceback, "\n")
+	case "error", "pyerr":
+		var b strings.Builder
+		for _, l := range o.Traceback.V {
+			b.WriteString(string(l) + "\n")
+		}
+		text := b.String()
 		if text == "" {
-			text = o.Name + ": " + o.Value
+			text = string(o.Name + ": " + o.Value)
 		}
 		return printed(text, " failed")
 	}
-	if src := picture(o.Data); src != "" {
+	if src := picture(data); src != "" {
 		return `<div class="out"><img alt="Output of the code above" src="` + src + `"></div>`
 	}
-	if t := o.Data["text/markdown"]; t != "" {
-		return `<div class="out">` + convert(fid, string(t), ids, nil) + `</div>`
+	if t := data["text/markdown"]; t != "" {
+		return `<div class="out">` + convert(fid, string(t), ids, nil, left) + `</div>`
 	}
-	if t := strings.Trim(strings.TrimSpace(string(o.Data["text/latex"])), "$"); t != "" {
+	if t := strings.Trim(strings.TrimSpace(string(data["text/latex"])), "$"); t != "" {
 		return `<div class="out"><div class="math display">` + html.EscapeString(t) + `</div></div>`
 	}
-	if t := o.Data["text/plain"]; t != "" {
+	if t := data["text/plain"]; t != "" {
 		return printed(string(t), "")
 	}
-	if len(o.Data) > 0 {
-		return `<p class="none">This kind of output is not shown here.</p>`
+	if len(o.Data.V) > 0 || o.HTML != "" {
+		return none("This kind of output is not shown here.")
 	}
 	return ""
 }

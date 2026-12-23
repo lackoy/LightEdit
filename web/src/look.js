@@ -90,7 +90,7 @@ export const count = (n, word) => `${n.toLocaleString("en")} ${word}${n === 1 ? 
 // reads the file. allowed holds the servers the user said yes to in this document.
 export function remoteImages(root, allowed) {
   const host = i => { try { return new URL(i.dataset.src).host; } catch { return ""; } };
-  const load = i => { i.src = i.dataset.src; };
+  const load = i => { if (i.getAttribute("src") !== i.dataset.src) i.src = i.dataset.src; };
   const all = [...root.querySelectorAll("img[data-src]")], rest = all.filter(i => !allowed.has(host(i)));
   all.filter(i => allowed.has(host(i))).forEach(load);
   if (!rest.length) return;
@@ -102,15 +102,22 @@ export function remoteImages(root, allowed) {
 }
 
 const MAX_MATH = 3000; // new formulas in one go; the others stay as text
+const MAX_TEX = 5000, MAX_GRID = 10000, MAX_GRIDS = 100000; // characters and cells of one formula, cells of all new ones
 let mathCache = new Map(); // so typing does not typeset every formula again
 const MACROS = /\\(?:[egx]?def|(?:future)?let|global|long|(?:re|provide)?(?:new)?command|DeclareMathOperator)(?![a-zA-Z])/;
-export function renderMath(root) {
-  const used = new Map();
-  let fresh = 0;
+// A table is filled up to a full grid, so a few "&" and "\\\\" can make millions of cells.
+const grid = tex => (tex.split("&").length) * (tex.split(/\\\\|\\cr/).length);
+// keep: root is only a part of the page, so the other formulas stay in the cache.
+export function renderMath(root, keep) {
+  const used = new Map(keep && mathCache.size < MAX_MATH ? mathCache : []);
+  let fresh = 0, cells = 0;
   for (const box of root.querySelectorAll(".math")) {
     const tex = box.textContent, display = box.classList.contains("display"), key = display + tex;
     let done = used.get(key) || mathCache.get(key);
-    if (!done && ++fresh > MAX_MATH) continue;
+    if (!done) {
+      const size = grid(tex);
+      if (tex.length > MAX_TEX || size > MAX_GRID || (cells += size) > MAX_GRIDS || ++fresh > MAX_MATH) { box.title = "This formula is too large to show"; continue; }
+    }
     if (!done) {
       done = el("span");
       // A few short macros can grow into megabytes, so formulas that define any stay as text.

@@ -724,8 +724,78 @@ func TestTidy(t *testing.T) {
 		{"notebook", `{"cells":[]}`, "{\n \"cells\": []\n}"},
 		{"text", "a", ""},
 	} {
-		if got := tidy(c[0], c[1]); got != c[2] {
+		if got, _ := tidy(c[0], c[1]); got != c[2] {
 			t.Errorf("tidy(%s, %q) = %q, want %q", c[0], c[1], got, c[2])
 		}
+	}
+}
+
+// Small files that would take gigabytes, minutes or the whole app without a limit.
+func TestLimits(t *testing.T) {
+	table := func(n int) string {
+		return "|" + strings.Repeat("a|", n) + "\n|" + strings.Repeat("-|", n) + "\n" + strings.Repeat("|\n", n)
+	}
+	png := "iVBORw0KGgo" + strings.Repeat("A", 100_001)
+	att := `{"cells":[{"cell_type":"markdown","source":"` + strings.Repeat("![](attachment:a) ", 5000) + `","attachments":{"a":{"image/png":"` + png + `"}}},{"cell_type":"raw","source":"end"}]}`
+	began := time.Now()
+	for name, c := range map[string][2]string{
+		"quotes":           {strings.Repeat(">", 5_000_000), "nested too deeply"},
+		"lists":            {strings.Repeat("- ", 5000) + "a", "nested too deeply"},
+		"numbers":          {strings.Repeat("1. ", 5000) + "a", "nested too deeply"},
+		"size":             {strings.Repeat("a\n", 4_000_000), "too large"},
+		"table":            {table(3000), "tables are too large"},
+		"table in a quote": {"> " + strings.ReplaceAll(strings.TrimSpace(table(3000)), "\n", "\n> "), "tables are too large"},
+		"references":       {"[a]: /" + strings.Repeat("x", 100_000) + "\n\n" + strings.Repeat("[a] ", 5000), "too large"},
+	} {
+		if got := render(1, c[0], "markdown"); len(got) > 1000 || !strings.Contains(got, c[1]) {
+			t.Errorf("%s: %d bytes, %.200s", name, len(got), got)
+		}
+	}
+	if got := render(1, att, "notebook"); len(got) > 2*maxPage {
+		t.Errorf("attachments: %d bytes", len(got))
+	}
+	for name, c := range map[string][2]string{
+		"json": {"json", strings.Repeat("[", 9000) + strings.Repeat("1,", 20000) + "1" + strings.Repeat("]", 9000)},
+		"func": {"go", "package a\nvar x = " + strings.Repeat("func(){", 5000) + strings.Repeat("}", 5000)},
+		"plus": {"go", "package a\nvar x = 1" + strings.Repeat("+1", 20000)},
+		"else": {"go", "package a\nfunc f() {" + strings.Repeat("if a {} else ", 5000) + "{}}"},
+	} {
+		if _, why := tidy(c[0], c[1]); !strings.Contains(why, "nested") && name != "else" {
+			t.Errorf("%s is not refused", name)
+		}
+	}
+	if d := time.Since(began); d > 20*time.Second {
+		t.Errorf("took %s", d)
+	}
+	for _, s := range []string{table(100), "- - - -" + strings.Repeat(" -", 200), "> > > - 1. a", strings.Repeat("| a | b |\n|--|--|\n| 1 | 2 |\n\n", 5000)} {
+		if got := render(1, s, "markdown"); strings.Contains(got, `class="none"`) {
+			t.Errorf("refused: %.60s", s)
+		}
+	}
+	if got := render(1, "```a&#32;menu\nx\n```\n\n```c++\ny\n```", "markdown"); strings.Contains(got, "menu") || !strings.Contains(got, `class="language-c++"`) {
+		t.Error(got)
+	}
+}
+
+func TestOldNotebook(t *testing.T) {
+	got := render(1, `{"nbformat":3,"metadata":{"name":""},"worksheets":[{"cells":[
+	{"cell_type":"heading","level":2,"source":["Title"]},
+	{"cell_type":"code","input":["a = 1"],"prompt_number":7,"language":"python","outputs":[
+		{"output_type":"pyout","prompt_number":7,"text":["42"]},
+		{"output_type":"display_data","png":"iVBORw0KGgo=","text":["<fig>"]},
+		{"output_type":"pyerr","ename":"E","evalue":"v","traceback":[]}]}]}]}`, "notebook")
+	for _, want := range []string{`<h2 id="md-title">Title</h2>`, `<span class="ran">7</span>`, "a = 1", ">42</pre>", `src="data:image/png;base64,iVBORw0KGgo="`, "E: v"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %s in\n%s", want, got)
+		}
+	}
+	got = render(1, `{"metadata":{"language_info":"python","kernelspec":null},"cells":[5,{"cell_type":"code","source":"b","execution_count":"x<","outputs":[{"output_type":"error","ename":"E","evalue":5,"traceback":"x"}]},{"cell_type":"code","source":"c","execution_count":"2","outputs":null}]}`, "notebook")
+	for _, want := range []string{">b</code>", "E: 5", ">c</code>"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %s in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "x<") {
+		t.Error("count is not escaped")
 	}
 }

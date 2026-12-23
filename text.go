@@ -36,35 +36,55 @@ var md = goldmark.New(
 	goldmark.WithParserOptions(mdparser.WithAutoHeadingID(), mdparser.WithASTTransformers(util.Prioritized(localImages{}, 100))),
 )
 
-var fidKey, filesKey = mdparser.NewContextKey(), mdparser.NewContextKey()
+var fidKey, filesKey, leftKey = mdparser.NewContextKey(), mdparser.NewContextKey(), mdparser.NewContextKey()
 
 // render makes the page of a Markdown file or a notebook.
 func render(fid int, src, lang string) string {
 	if lang == "notebook" {
 		return renderNotebook(fid, src)
 	}
-	return convert(fid, src, &headingIDs{next: map[string]int{}}, nil)
+	return convert(fid, src, &headingIDs{next: map[string]int{}}, nil, newBudget())
 }
 
 // convert turns Markdown into HTML. files holds pictures inside a notebook cell.
-func convert(fid int, src string, ids *headingIDs, files map[string]string) string {
+func convert(fid int, src string, ids *headingIDs, files map[string]string, left *budget) string {
+	if why := tooMuch(src, left); why != "" {
+		return none(why)
+	}
 	ctx := mdparser.NewContext(mdparser.WithIDs(ids))
 	ctx.Set(fidKey, fid)
 	ctx.Set(filesKey, files)
-	var out bytes.Buffer
-	if err := md.Convert([]byte(src), &out, mdparser.WithContext(ctx)); err != nil {
-		return ""
+	ctx.Set(leftKey, left)
+	out := page{left: left}
+	doc := md.Parser().Parse(text.NewReader([]byte(src)), mdparser.WithContext(ctx))
+	if left.bytes == 0 || md.Renderer().Render(&out, []byte(src), doc) != nil {
+		return none("This text is too large for the preview.")
 	}
 	return out.String()
 }
 
-// localImages points relative image paths at the folder of the open file.
+// localImages points relative image paths at the folder of the open file, and keeps the
+// language name of a code block from adding classes of the app.
 type localImages struct{}
 
-func (localImages) Transform(doc *ast.Document, _ text.Reader, ctx mdparser.Context) {
+func (localImages) Transform(doc *ast.Document, r text.Reader, ctx mdparser.Context) {
 	fid, _ := ctx.Get(fidKey).(int)
 	files, _ := ctx.Get(filesKey).(map[string]string)
+	left, _ := ctx.Get(leftKey).(*budget)
 	ast.Walk(doc, func(n ast.Node, enter bool) (ast.WalkStatus, error) {
+		if code, ok := n.(*ast.FencedCodeBlock); ok && enter && code.Info != nil {
+			// Not code.Language, which remembers its answer.
+			if lang := bytes.Fields(code.Info.Segment.Value(r.Source())); len(lang) > 0 && !fenceName.Match(lang[0]) {
+				code.Info = nil
+			}
+		}
+		// A long address defined once can be used thousands of times.
+		if link, ok := n.(*ast.Link); ok && enter && !left.take(len(link.Destination)+len(link.Title)) {
+			return ast.WalkStop, nil
+		}
+		if img, ok := n.(*ast.Image); ok && enter && !left.take(len(img.Destination)+len(img.Title)) {
+			return ast.WalkStop, nil
+		}
 		img, ok := n.(*ast.Image)
 		if !ok || !enter {
 			return ast.WalkContinue, nil
@@ -76,7 +96,9 @@ func (localImages) Transform(doc *ast.Document, _ text.Reader, ctx mdparser.Cont
 		case u.Scheme == "data":
 			return ast.WalkContinue, nil
 		case u.Scheme == "attachment":
-			dest = attached(u, files)
+			if dest = attached(u, files); !left.take(len(dest)) {
+				dest = ""
+			}
 		case u.Host != "" && (u.Scheme == "" || u.Scheme == "https"):
 			// Loading it would tell that server who reads the file, so the page asks first.
 			u.Scheme = "https"
@@ -88,6 +110,8 @@ func (localImages) Transform(doc *ast.Document, _ text.Reader, ctx mdparser.Cont
 		return ast.WalkContinue, nil
 	})
 }
+
+var fenceName = regexp.MustCompile(`^[\pL\pN_+#.,:={}-]+$`)
 
 // headingIDs keeps Korean headings linkable. The prefix keeps them apart from the app's own ids.
 // next holds the number to try for a repeated heading, so many equal headings stay fast.

@@ -503,7 +503,8 @@ func (c *core) call(method string, body []byte) any {
 	case "render":
 		return map[string]string{"html": render(p.Fid, p.Text, p.Lang)}
 	case "format":
-		return map[string]string{"text": tidy(p.Lang, p.Text)}
+		text, why := tidy(p.Lang, p.Text)
+		return map[string]string{"text": text, "why": why}
 	case "lint":
 		return lint(p.Lang, p.Text)
 	}

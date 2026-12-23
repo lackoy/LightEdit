@@ -4,7 +4,7 @@ set -e
 export MACOSX_DEPLOYMENT_TARGET=13.0
 export GOEXPERIMENT=nojsonv2 # the older encoding/json is 0.4 MB smaller
 cd "$(dirname "$0")"
-[ -d web/node_modules ] || (cd web && npm ci)
+[ -d web/node_modules ] || (cd web && npm ci --ignore-scripts)
 (cd web && npm run --silent build)
 rm -rf web/dist/packed
 mkdir web/dist/packed
