@@ -44,6 +44,7 @@ export const theme = EditorView.theme({
   ".cm-gutters": { backgroundColor: "transparent", color: "var(--soft)", border: "0" },
   ".cm-activeLine": { backgroundColor: "transparent" },
   "&.cm-focused .cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--row) 70%, transparent)" },
+  "&.selecting .cm-activeLine": { backgroundColor: "transparent !important" }, // it lies over the selection
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink)" },
   ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "var(--select)" },
   ".cm-selectionMatch, .cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--lamp) 30%, transparent)" },

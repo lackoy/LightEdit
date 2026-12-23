@@ -4,7 +4,7 @@
   /* Soft white and soft black: pure #fff and #000 glare or make letters bleed. */
   --lit: #fafafa; --shade: #efefef; --bar: #e4e4e4; --line: #cdcdcd;
   --ink: #262626; --soft: #575757; --lamp: #ffd23f; --link: #1f54d6; --bad: #c4283b;
-  --select: #ffe99a; --row: #f0f0f0; --code: #efefef;
+  --select: #a9ceff; --row: #f0f0f0; --code: #efefef;
   --kw: #7a2fb5; --str: #1a7345; --num: #a84600; --fn: #1f54d6; --type: #0b6b7c; --com: #626262;
   --mono: ui-monospace, "SF Mono", Menlo, "Apple SD Gothic Neo", monospace;
   --ui: -apple-system, "Apple SD Gothic Neo", sans-serif;
@@ -16,12 +16,13 @@
   :root {
     --lit: #1e1e1e; --shade: #171717; --bar: #111111; --line: #3b3b3b;
     --ink: #dadada; --soft: #a3a3a3; --lamp: #ffd23f; --link: #8fb4ff; --bad: #ff8b96;
-    --select: #3d3820; --row: #292929; --code: #2a2a2a;
+    --select: #264f78; --row: #292929; --code: #2a2a2a;
     --kw: #cfa6f5; --str: #93d1aa; --num: #f0b27e; --fn: #94b6f7; --type: #85cdd8; --com: #a0a0a0;
     --here: #ffd23f; --float: #272727; --dim: rgb(0 0 0 / .38);
   }
 }
 * { box-sizing: border-box; }
+::selection { background: var(--select); }
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; background: var(--bar); color: var(--ink); font: 13px/1.4 var(--ui); overflow: hidden; cursor: default; }
 button, select { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; }

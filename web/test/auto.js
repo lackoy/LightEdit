@@ -32,7 +32,12 @@
   is("a notebook is text with blocks", [lines(), $(".cell .out").textContent, $("#lang").value], ["```python\na=1;b=2\n```\n", "kept", "notebook"]);
   LE.run("format"); await until(() => lines().includes("a = 1")); is("its cells are put in order", lines(), "```python\na = 1\nb = 2\n```\n");
   await until(() => tab() === "n.ipynb"); $(".pane.lit .cm-content").focus(); all_(); await wait(60); paste("```python\na = 1\nb = 2\n```\n\ndone\n\n```python\nopen"); await wait(1600);
-  is("half a block is not saved yet", [tab(), /no closing/.test($("#problems").textContent)], ["n.ipynb*", true]);
+  is("half a block is not saved yet", [tab(), /no end/.test($("#problems").textContent)], ["n.ipynb*", true]);
+  all_(); await wait(60); paste("~~~\n```python\na = 1\nb = 2\n```\n\ndone\n"); await wait(1600);
+  is("nor half a block of text", tab(), "n.ipynb*");
+  $("#lang").value = "source"; $("#lang").dispatchEvent(new Event("change")); await wait(50); is("and it does not become JSON", [lines().slice(0, 3), $("#lang").value], ["~~~", "notebook"]);
+  { const asked = [], pressed = [0, 0]; window.fetch = (u, o) => String(u).endsWith("/confirm") ? (asked.push(JSON.parse(o.body).title), Promise.resolve(new Response(String(pressed.shift() ?? 1)))) : real(u, o);
+    LE.run("close"); await wait(600); is("closing asks before it joins cells", [tab(), asked.map(t => t.slice(0, 9))], ["n.ipynb*", ["Save the ", "A block i"]]); window.fetch = real; }
   all_(); await wait(60); paste("```python\na = 1\nb = 2\n```\n\ndone\n"); await until(() => tab() === "n.ipynb"); is("a whole one is", tab(), "n.ipynb");
   const pickLang = v => { $("#lang").value = v; $("#lang").dispatchEvent(new Event("change")); };
   pickLang("source"); await wait(100); is("the file itself can be shown", [lines().startsWith('{"cells":[{"cell_type":"code","metadata":{"k":1.0}'), tab()], [true, "n.ipynb"]);

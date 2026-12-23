@@ -21,12 +21,14 @@ const bare = (type, s) => type === "markdown" ? lf(s).replace(/^(?:[ \t]*\n)+/, 
 const keyOf = (type, source) => type + "\n" + bare(type, source);
 
 // ---------- text to cells ----------
-// Gives { cells: [{ type, source, from, to }], open }. from and to are the place of the
-// source in the text. open is where a block starts that has no end, or that has swallowed
-// the start of another one: then the user is still writing.
+// Gives { cells: [{ type, source, from, to }], open, doubts }. from and to are the place of the
+// source in the text. open is where a code cell starts that has no end, or that has
+// swallowed the start of another block: then the user is still writing. doubts are the
+// places of the same in text cells. There it can be meant so, as in a text about Markdown.
 export function cellsOf(text, lang) {
   const cells = [], lines = text.split("\n");
-  let open = -1, at = 0, md = [], made = false, from = 0, code = null, inner = null;
+  const doubts = [];
+  let open = -1, at = 0, md = [], made = false, from = 0, code = null, inner = null, innerAt = 0;
   const flush = () => {
     const source = bare("markdown", md.join("\n"));
     if (source || made) cells.push({ type: "markdown", source, from, to: at });
@@ -39,16 +41,18 @@ export function cellsOf(text, lang) {
       if (closes(line, code.fence)) { end(at - 1); from = next; }
       else {
         const m = FENCE.exec(line);
-        if (open < 0 && m?.[1]?.length >= code.fence.length && m[2].trim() && kindOf(m[2], lang)) open = code.at;
+        if (open < 0 && m?.[1]?.length >= code.fence.length && m[2].trim()) open = code.at;
         code.lines.push(line);
       }
     } else if (inner) {
+      const m = FENCE.exec(line);
       if (closes(line, inner)) inner = null;
+      else if (m?.[1] && m[2].trim() && (inner[0] === "~" || m[1].length >= inner.length)) doubts.push(innerAt);
       md.push(line);
     } else {
       const m = FENCE.exec(line), type = m?.[1] && kindOf(m[2], lang), mark = !m && MARK.exec(line);
       if (type) { flush(); code = { type, fence: m[1], lines: [], from: next, at }; }
-      else if (m) { inner = m[1] || m[3]; md.push(m[1] ? line.replace(TEXT, "") : line); }
+      else if (m) { inner = m[1] || m[3]; innerAt = at; md.push(m[1] ? line.replace(TEXT, "") : line); }
       else if (mark && !mark[1]) { flush(); made = true; from = next; }
       else md.push(mark ? line.replace("\\", "") : line);
     }
@@ -56,7 +60,8 @@ export function cellsOf(text, lang) {
   }
   at = text.length;
   if (code) { if (open < 0) open = code.at; end(at); } else flush();
-  return { cells, open };
+  if (inner) doubts.push(innerAt);
+  return { cells, open, doubts };
 }
 
 // ---------- cells to text ----------
@@ -164,6 +169,7 @@ export function readNotebook(src) {
   nb.gap = spots.length > 1 ? src.slice(spots[0].to, spots[1].from) : lead == null ? ", " : ",\n" + lead;
   nb.text = textOf(all, lang);
   const again = cellsOf(nb.text, lang);
+  nb.doubts = again.doubts.length;
   return again.open < 0 && again.cells.length === all.length && again.cells.every((c, i) => keyOf(c.type, c.source) === all[i].key) ? nb : null;
 }
 
@@ -226,6 +232,12 @@ function pair(nb, now) {
   return { from, used };
 }
 
+// Where a block starts that may have swallowed cells, or -1. Saving now would join them.
+export function halfOpen(nb, text) {
+  const { open, doubts } = cellsOf(text, nb.lang);
+  return open >= 0 ? open : doubts.length > nb.doubts ? doubts.at(-1) : -1;
+}
+
 // The file for this text. With keep, these cells are what the next change is compared with.
 export function writeNotebook(nb, text, keep) {
   const now = cellsOf(text, nb.lang).cells.map(c => ({ ...c, key: keyOf(c.type, c.source) }));
@@ -245,7 +257,7 @@ export function writeNotebook(nb, text, keep) {
     if (back.length !== cells.length || back.some((c, i) => keyOf(c.cell_type, [].concat(c.source).join("")) !== cells[i].key)) throw new Error("The notebook could not be put together");
     // Undo brings removed cells back with their output. Of a changed cell only the first form is kept.
     nb.gone = [...nb.gone.filter(c => !used.has(c)), ...nb.cells.filter((c, i) => !cells.includes(c) && (!used.has(c) || c.first === c))].slice(-500);
-    nb.cells = cells; nb.src = src;
+    nb.cells = cells; nb.src = src; nb.doubts = cellsOf(text, nb.lang).doubts.length;
   }
   return src;
 }

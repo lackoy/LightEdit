@@ -1,5 +1,5 @@
 // Tests of notebook.js without a window: node, after bundling. Run by test.sh.
-import { readNotebook, writeNotebook, newNotebook, cellsOf, plainPython } from "../src/notebook.js";
+import { halfOpen, readNotebook, writeNotebook, newNotebook, cellsOf, plainPython } from "../src/notebook.js";
 import { format } from "../src/format.js";
 import { byId } from "../src/langs.js";
 import { EditorState } from "@codemirror/state";
@@ -43,6 +43,14 @@ const go = (nb, f) => cells(writeNotebook(nb, f(nb.now ?? nb.text), true));
   go(half, () => text);
   const done = go(half, t => t.replace("# T", `${T}python\nq\n${T}\n\n# T`));
   is("and costs no output", done.filter(x => x.cell_type === "code").map(x => [x.source, x.outputs.length]), [[["q"], 0], [["a = 1\n", "b"], 1], ["c = 1.0", 1]]);
+}
+{ // blocks that swallow what is behind them
+  const nb = open(), half = f => halfOpen(nb, f(nb.text)) >= 0, A = `${T}python\na = 1\nb\n${T}`;
+  is("half open blocks are noticed", ["~~~\n", `${T}bash\nls\n`, `${T}\nq\n`, `${T}python\nq\n`, `${T}raw\nq\n`, "~~~\nq\n~~~\n~~~\n"].map(s => half(t => s + t)), Array(6).fill(true));
+  is("also at other places", [half(t => t.replace("b\n" + T, "b")), half(t => t.replace(T + "python\na", "a")), half(t => t + "~~~\n"), half(t => t.replace("x\n", `x\n${T}\nq\n${T}bash\nz\n${T}\n`))], [true, true, true, true]);
+  is("whole ones are fine", [half(t => t), half(t => `~~~\nq\n~~~\n${T}bash\nls\n${T}\n` + t), half(t => t.replace(A, "")), half(t => "\`\`\`\`md\n" + A + "\n\`\`\`\`\n" + t)], [false, false, false, false]);
+  const about = readNotebook(file([md(`~~~\n${T}python\n~~~`), code("1")]));
+  is("a text about Markdown is meant so", [halfOpen(about, about.text), halfOpen(about, about.text + "more\n"), halfOpen(about, "~~~\n" + about.text) >= 0], [-1, -1, true]);
 }
 is("attached pictures stay", go(open(), t => t.replace("\ny\n", "\nyy\n"))[3].attachments, { p: { "image/png": "iVBO" } });
 for (const [name, list] of Object.entries({

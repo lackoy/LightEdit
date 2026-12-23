@@ -164,6 +164,8 @@
   { const nb = (...cells) => JSON.stringify({ cells, metadata: {}, nbformat: 4, nbformat_minor: 4 }), code = source => ({ cell_type: "code", execution_count: 1, metadata: {}, source: [source], outputs: [{ output_type: "stream", text: ["kept"] }] });
     LE.opened([{ fid: 9997, name: "r.ipynb", dir: "/x", text: nb(code("a")), draft: nb({ cell_type: "markdown", metadata: {}, source: ["typed"] }, code("ab")) }]); await until(() => all(".cell").length === 2);
     is("the copy of a notebook comes back", [text(), $(".cell .out")?.textContent, tab()], ["typed\n\n```python\nab\n```\n", "kept", "r.ipynb*"]);
+    LE.opened([{ fid: 9995, name: "h.ipynb", dir: "/x", text: nb(code("a")), draft: "~~~\n\n```python\na\n```\n" }]); await wait(300);
+    is("also with a half open block", [text(), tab(), $("#lang").value], ["~~~\n\n```python\na\n```\n", "h.ipynb*", "notebook"]);
     LE.run("preview");
     const real = window.fetch, sent = []; let name = "s.ipynb";
     window.fetch = (u, o) => { const m = String(u).split("/").pop(), answer = r => Promise.resolve(new Response(JSON.stringify(r))); if (m === "saveDialog") { sent.push(o.body); return answer({ fid: 9996, name, dir: "/x" }); } if (m === "save") { sent.push(JSON.parse(o.body).text); return answer({}); } return real(u, o); };

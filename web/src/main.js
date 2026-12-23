@@ -11,7 +11,7 @@ import { tableMove, inside } from "./slash.js";
 import { canFormat, format, changes } from "./format.js";
 import { indentColors } from "./indent.js";
 import { paintAll } from "./paint.js";
-import { readNotebook, writeNotebook, newNotebook, remember, cellsOf, plainPython } from "./notebook.js";
+import { readNotebook, writeNotebook, newNotebook, remember, halfOpen, cellsOf, plainPython } from "./notebook.js";
 import { pythonLanguage } from "@codemirror/lang-python";
 import { iconFor, newFile, newFolder } from "./icons.js";
 
@@ -141,8 +141,8 @@ function errorsIn(tree, state, lang) {
 // The Python cells of a notebook, each on its own.
 let cellErrors = new Map();
 async function notebookErrors(view, state, d) {
-  const { cells, open } = cellsOf(state.doc.toString(), d.nb.lang), out = [], known = new Map();
-  if (open >= 0) { const l = state.doc.lineAt(open); out.push({ from: l.from, to: l.to, severity: "error", message: "This code block has no closing ```" }); }
+  const { cells, open } = cellsOf(state.doc.toString(), d.nb.lang), half = halfOpen(d.nb, state.doc.toString()), out = [], known = new Map();
+  if (half >= 0) { const l = state.doc.lineAt(half); out.push({ from: l.from, to: l.to, severity: "error", message: "This block has no end, or holds the start of another one" }); }
   for (const c of d.nb.lang === "python" ? cells : []) {
     if (c.type !== "code" || !c.source.trim() || open >= 0 && c.from > open && c.from - open < 200) continue;
     let list = cellErrors.get(c.source);
@@ -197,6 +197,7 @@ function extensions(d) {
     keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab, ...defaultKeymap]),
     syntaxHighlighting(style), theme, phrases, EditorState.tabSize.of(4),
     placeholder(`Start typing, or press ${cmd}O to open a file. ${cmd}P finds a file, ${cmd}L picks the language`),
+    EditorView.editorAttributes.compute(["selection"], s => ({ class: s.selection.ranges.some(r => !r.empty) ? "selecting" : "" })),
     EditorView.contentAttributes.of({ "aria-label": "Editor", spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
     d.langBox.of(langExtensions(d.lang, d)),
     EditorView.updateListener.of(u => {
@@ -450,6 +451,7 @@ function swap(d, s, clean) {
   render();
 }
 function setLang(d, lang) {
+  if (joins(d) && lang !== d.lang) { notice("A block has no end. Close it first, so that no cells are joined"); renderStatus(); return; }
   if (d.nb && lang.id !== "notebook") {
     const s = content(d), clean = !isDirty(d);
     d.nb = null; d.lang = lang;
@@ -474,6 +476,7 @@ function setLangOnly(d, lang) {
 // ---------- files ----------
 const ask = (title, detail, buttons) => call("confirm", { title, detail, buttons });
 
+const isJSON = s => { try { JSON.parse(s); return true; } catch { return false; } };
 function opened(list) {
   let last;
   for (const f of list || []) {
@@ -488,7 +491,7 @@ function opened(list) {
       if (last.nb) { // the copy is a file too
         const nb = readNotebook(draft);
         if (nb) { remember(nb, last.nb); last.nb = nb; draft = nb.text; }
-        else setLang(last, byId("source"));
+        else if (isJSON(draft)) setLang(last, byId("source")); // else it is text with a half open block
       }
       last.state = last.state.update({ changes: { from: 0, to: last.state.doc.length, insert: draft } }).state;
       sendDraft(last);
@@ -515,7 +518,7 @@ function queueDraft(d) {
 function sendDraft(d) {
   clearTimeout(d.draftTimer);
   d.draftSince = 0;
-  if (docs.includes(d) && isDirty(d)) return call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: content(d) }).then(r => {
+  if (docs.includes(d) && isDirty(d)) return call("draft", { key: d.key, fid: d.fid, name: d.name, lang: d.lang.id, text: joins(d) ? text(d).toString() : content(d) }).then(r => {
     if (r.full && !d.toldFull) notice(`${d.name} is too large to keep a copy in the browser. Save it to a file`);
     d.toldFull = r.full;
   });
@@ -529,13 +532,14 @@ function queueSave(d) {
   clearTimeout(d.saveTimer);
   d.saveTimer = setTimeout(autosave, 1000, d);
 }
+const joins = d => !!d.nb && halfOpen(d.nb, text(d).toString()) >= 0;
 async function autosave(d, now) {
   clearTimeout(d.saveTimer);
   if (!bridge.autosave || !d.fid || d.manual || !docs.includes(d) || !isDirty(d)) return;
   if (busy && !now) { queueSave(d); return; } // a question is open
   const doc = text(d);
-  // Half a code block would join the cells behind it. The next key tries again.
-  if (d.nb && !now && cellsOf(doc.toString(), d.nb.lang).open >= 0) return;
+  // Half a block would join the cells behind it. The next key tries again, and closing the tab asks.
+  if (joins(d)) return;
   const running = (async () => call("save", { fid: d.fid, text: content(d, true), auto: true }))().catch(e => ({ err: e.message }));
   d.saving = running; // closing the tab waits for it
   const r = await running;
@@ -564,6 +568,7 @@ async function save(d, as) {
   try { return await saveNow(d, as); } finally { if (isDirty(d)) queueSave(d); } // also after Cancel
 }
 async function saveNow(d, as) {
+  if (joins(d) && await ask(`A block in “${d.name}” has no end`, "Or it holds the start of another one. Saving now joins the cells in it to one, and their output is lost.", ["Cancel", "Save Anyway"]) !== 1) return false;
   const doc = text(d), body = content(d, true);
   let r;
   if (as || !d.fid) r = await call("saveDialog", { fid: d.fid, name: /\.[^.]+$/.test(d.name) || d.fid ? d.name : `${d.name}.${d.lang.ext?.[0] || "txt"}`, text: body });
